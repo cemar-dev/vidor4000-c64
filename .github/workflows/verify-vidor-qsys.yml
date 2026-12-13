@@ -71,6 +71,14 @@ jobs:
           cd VidorBitstream/TOOLS/scripts
           bash apply_quartus_patches.sh
 
+                    IP_DIR="$QUARTUS_ROOTDIR/../ip/altera"
+
+                    echo "=== CONTENUTO BLOCCO QSPI ==="
+                    sed -n '485,525p' "$IP_DIR/pgm/arduino_generic_qspi_controller2/arduino_generic_qspi_controller2_hw.tcl"
+
+                    echo "=== PATCH QSPI NON APPLICATA ==="
+                    cat "$IP_DIR/pgm/arduino_generic_qspi_controller2/arduino_generic_qspi_controller2_hw.tcl.rej" || true
+
       - name: Verifica strumenti Quartus e Qsys
         run: |
           export PATH="$HOME/intelFPGA_lite/18.1/quartus/bin:$HOME/intelFPGA_lite/18.1/quartus/sopc_builder/bin:$PATH"
