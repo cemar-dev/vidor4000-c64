@@ -8,6 +8,7 @@ on:
       - test-vidorbitstream-build
     paths:
       - '.github/workflows/verify-vidor-qsys.yml'
+      - 'fpga/rtl/vidor_test_stream.v'
 
 permissions:
   contents: read
@@ -236,6 +237,106 @@ jobs:
 
           path.write_text("".join(lines))
           print("Riferimento meminit.qip escluso solo dalla copia temporanea.")
+          PY
+
+      - name: Integra generatore video GBC di prova
+        run: |
+          set -euo pipefail
+
+          python3 <<'PY'
+          from pathlib import Path
+
+          root = Path.cwd()
+          project = root / "VidorBitstream/projects/MKRVIDOR4000_graphics"
+          rtl = project / "rtl"
+
+          source = root / "fpga/rtl/vidor_test_stream.v"
+          target = rtl / "vidor_test_stream.v"
+          top = rtl / "MKRVIDOR4000_graphics_top.v"
+          qsf = project / "project/MKRVIDOR4000_graphics_lite.qsf"
+
+          for path in (source, top, qsf):
+              if not path.is_file():
+                  raise SystemExit(f"ERRORE: file non trovato: {path}")
+
+          target.write_text(source.read_text())
+          code = top.read_text()
+
+          old_decl = (
+              "wire fb_st_start,fb_st_dv,fb_st_ready;\n"
+              "wire [30:0] fb_st_data;"
+          )
+
+          new_decl = """\
+          wire fb_st_start,fb_st_dv,fb_st_ready;
+          wire [30:0] fb_st_data;
+
+          wire [30:0] arb_fb_data;
+          wire arb_fb_start, arb_fb_dv, arb_fb_ready;
+
+          wire [30:0] test_fb_data;
+          wire test_fb_start, test_fb_dv;
+
+          wire gbc_test_enable = 1'b1;
+
+          wire [30:0] fb_st_data_mux =
+              gbc_test_enable ? test_fb_data : arb_fb_data;
+          wire fb_st_start_mux =
+              gbc_test_enable ? test_fb_start : arb_fb_start;
+          wire fb_st_dv_mux =
+              gbc_test_enable ? test_fb_dv : arb_fb_dv;
+
+          assign arb_fb_ready =
+              gbc_test_enable ? 1'b0 : fb_st_ready;
+
+          vidor_test_stream gbc_video_test (
+              .iCLK(wVID_CLK),
+              .oDATA(test_fb_data),
+              .oDATA_VALID(test_fb_dv),
+              .oSTART(test_fb_start)
+          );
+          """
+
+          if code.count(old_decl) != 1:
+              raise SystemExit("ERRORE: dichiarazioni FBST non trovate")
+
+          code = code.replace(old_decl, new_decl, 1)
+
+          replacements = {
+              ".arb_fb_rdy             (fb_st_ready)":
+                  ".arb_fb_rdy             (arb_fb_ready)",
+              ".arb_fb_data            (fb_st_data)":
+                  ".arb_fb_data            (arb_fb_data)",
+              ".arb_fb_dv              (fb_st_dv)":
+                  ".arb_fb_dv              (arb_fb_dv)",
+              ".arb_fb_start           (fb_st_start)":
+                  ".arb_fb_start           (arb_fb_start)",
+              ".fb_st_start            (fb_st_start)":
+                  ".fb_st_start            (fb_st_start_mux)",
+              ".fb_st_data             (fb_st_data)":
+                  ".fb_st_data             (fb_st_data_mux)",
+              ".fb_st_dv               (fb_st_dv)":
+                  ".fb_st_dv               (fb_st_dv_mux)"
+          }
+
+          for old, new in replacements.items():
+              if code.count(old) != 1:
+                  raise SystemExit(f"ERRORE: collegamento non trovato: {old}")
+              code = code.replace(old, new, 1)
+
+          top.write_text(code)
+
+          assignment = (
+              "set_global_assignment -name VERILOG_FILE "
+              "../rtl/vidor_test_stream.v"
+          )
+
+          qsf_code = qsf.read_text()
+
+          if assignment not in qsf_code:
+              qsf.write_text(qsf_code.rstrip() + "\n" + assignment + "\n")
+
+          print("Generatore video GBC integrato.")
           PY
 
       - name: Compila progetto originale Vidor Graphics Lite
