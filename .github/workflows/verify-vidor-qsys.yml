@@ -200,7 +200,7 @@ jobs:
           grep -n -A 8 -B 2 'qspi_dclk\|qspi_pins_dclk' \
             build/MKRVIDOR4000_graphics_lite_sys/synthesis/MKRVIDOR4000_graphics_lite_sys.v
 
-      - name: Genera launcher Nios II e meminit.qip
+      - name: Genera launcher e applicazione Nios II
         run: |
           set -euo pipefail
 
@@ -212,7 +212,7 @@ jobs:
             exit 1
           fi
 
-          cat > /tmp/build_vidor_launcher.sh <<'SH'
+          cat > /tmp/build_vidor_nios.sh <<'SH'
           #!/usr/bin/env bash
           set -eo pipefail
 
@@ -221,22 +221,37 @@ jobs:
 
           cd "$GITHUB_WORKSPACE/VidorBitstream/projects/MKRVIDOR4000_graphics"
 
+          echo "=== GENERAZIONE LAUNCHER NIOS II ==="
           source ../../TOOLS/scripts/build_launcher.sh
 
           QIP="build/software/launcher/mem_init/meminit.qip"
 
           if [ ! -s "$QIP" ]; then
-            echo "ERRORE: meminit.qip non generato"
+            echo "ERRORE: meminit.qip del launcher non generato"
             find build/software/launcher -type f
             exit 1
           fi
 
-          echo "Launcher Nios generato correttamente:"
+          echo "Launcher Nios generato:"
           ls -lh "$QIP"
+
+          echo "=== GENERAZIONE APPLICAZIONE NIOS II ==="
+          source ../../TOOLS/scripts/build_sw.sh
+
+          APP_ELF="build/software/MKRVIDOR4000_graphics/MKRVIDOR4000_graphics_lite.elf"
+
+          if [ ! -s "$APP_ELF" ]; then
+            echo "ERRORE: applicazione Nios II non generata"
+            find build/software -name "*.elf" -type f
+            exit 1
+          fi
+
+          echo "Applicazione Nios II generata:"
+          ls -lh "$APP_ELF"
           SH
 
-          chmod +x /tmp/build_vidor_launcher.sh
-          "$NIOS_SHELL" /tmp/build_vidor_launcher.sh
+          chmod +x /tmp/build_vidor_nios.sh
+          "$NIOS_SHELL" /tmp/build_vidor_nios.sh
 
       - name: Prepara compilazione Graphics Lite
         run: |
@@ -248,11 +263,12 @@ jobs:
 
           test -s "$QSF"
           test -s build/software/launcher/mem_init/meminit.qip
+          test -s build/software/MKRVIDOR4000_graphics/MKRVIDOR4000_graphics_lite.elf
           test -s build/MKRVIDOR4000_graphics_lite_sys/synthesis/MKRVIDOR4000_graphics_lite_sys.qip
           test -s rtl/MKRVIDOR4000_graphics_top.v
           test -s ../../constraints/MKRVIDOR4000/vidor_s_pins.qsf
 
-          echo "Launcher e meminit.qip presenti."
+          echo "Launcher, applicazione Nios e meminit.qip presenti."
           echo "Progetto Quartus pronto nella cartella build."
 
       - name: Integra generatore video GBC di prova
