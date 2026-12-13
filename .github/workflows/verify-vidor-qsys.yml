@@ -64,30 +64,85 @@ jobs:
             --accept_eula 1 \
             --installdir "$HOME/intelFPGA_lite/18.1"
 
-      - name: Applica patch ufficiali Vidor a Quartus
+      - name: Applica patch ufficiali Vidor e correzione QSPI
         run: |
+          set -euo pipefail
+
           export QUARTUS_ROOTDIR="$HOME/intelFPGA_lite/18.1/quartus"
           export PATH="$QUARTUS_ROOTDIR/bin:$QUARTUS_ROOTDIR/sopc_builder/bin:$PATH"
+
           cd VidorBitstream/TOOLS/scripts
           bash apply_quartus_patches.sh
 
-                    IP_DIR="$QUARTUS_ROOTDIR/../ip/altera"
+          IP_DIR="$QUARTUS_ROOTDIR/../ip/altera"
+          QSPI_TCL="$IP_DIR/pgm/arduino_generic_qspi_controller2/arduino_generic_qspi_controller2_hw.tcl"
 
-                    echo "=== CONTENUTO BLOCCO QSPI ==="
-                    grep -n -B 8 -A 30 'get_parameter_value DDASI' "$IP_DIR/pgm/arduino_generic_qspi_controller2/arduino_generic_qspi_controller2_hw.tcl"
+          python3 - "$QSPI_TCL" <<'PY'
+          import sys
+          from pathlib import Path
 
-                    echo "=== PATCH QSPI NON APPLICATA ==="
-                    cat "$IP_DIR/pgm/arduino_generic_qspi_controller2/arduino_generic_qspi_controller2_hw.tcl.rej" || true
+          path = Path(sys.argv[1])
+          source = path.read_text()
+
+          start = '    if {[ get_parameter_value DDASI ] eq "1"} {\n'
+          end_marker = '    } else {\n        # If use asmiblock, only for A10 and C10'
+          else_line = '    } else {\n'
+
+          if source.count(start) != 1:
+              raise SystemExit("ERRORE: blocco DDASI non trovato in modo univoco")
+
+          position = source.index(start)
+          end = source.find(end_marker, position)
+
+          if end == -1:
+              raise SystemExit("ERRORE: fine del blocco DDASI non trovata")
+
+          replacement = '''    if {[ get_parameter_value DDASI ] eq "1"} {
+              set_instance_parameter_value    asmi2_inst_qspi_ctrl CHIP_SELS      $CHIP_SELS
+              if {[ get_parameter_value ATOM ] eq "UNIDIRECTIONAL"} {
+                  set_instance_parameter_value    asmi2_inst_qspi_ctrl gui_use_gpio false
+                  set_instance_parameter_value    asmi2_inst_qspi_ctrl gui_use_asmiblock true
+                  add_interface qspi_pins conduit end
+                  set_interface_property qspi_pins EXPORT_OF asmi2_inst_qspi_ctrl.atom_ports
+                  set_interface_property qspi_pins PORT_NAME_MAP "atom_ports_dclk qspi_pins_dclk atom_ports_ncs qspi_pins_ncs atom_ports_dataout qspi_pins_dataout atom_ports_datain qspi_pins_datain atom_ports_dataoe qspi_pins_dataoe atom_ports_oe qspi_pins_oe"
+              } else {
+                  set_instance_parameter_value    asmi2_inst_qspi_ctrl gui_use_gpio true
+                  add_interface qspi_pins conduit end
+                  set_interface_property qspi_pins EXPORT_OF asmi2_inst_qspi_ctrl.qspi_pins
+                  set_interface_property qspi_pins PORT_NAME_MAP "flash_dclk_out qspi_pins_dclk flash_ncs qspi_pins_ncs flash_dataout qspi_pins_data"
+              }
+          } else {
+          '''
+
+          source = source[:position] + replacement + source[end + len(else_line):]
+
+          check = source[position:position + 1800]
+          if "get_parameter_value ATOM" not in check:
+              raise SystemExit("ERRORE: verifica ATOM non riuscita")
+          if "EXPORT_OF asmi2_inst_qspi_ctrl.atom_ports" not in check:
+              raise SystemExit("ERRORE: verifica atom_ports non riuscita")
+
+          path.write_text(source)
+          print("Correzione QSPI per Quartus 18.1 applicata.")
+          PY
+
+          rm -f "$QSPI_TCL.rej"
+
+          echo "=== BLOCCO QSPI CORRETTO ==="
+          grep -n -A 20 'get_parameter_value DDASI' "$QSPI_TCL"
 
       - name: Verifica strumenti Quartus e Qsys
         run: |
-          export PATH="$HOME/intelFPGA_lite/18.1/quartus/bin:$HOME/intelFPGA_lite/18.1/quartus/sopc_builder/bin:$PATH"
+          export QUARTUS_ROOTDIR="$HOME/intelFPGA_lite/18.1/quartus"
+          export PATH="$QUARTUS_ROOTDIR/bin:$QUARTUS_ROOTDIR/sopc_builder/bin:$PATH"
+
           quartus_sh --version
           qsys-generate --help
 
       - name: Genera sistema Qsys originale Vidor
         run: |
           set -euo pipefail
+
           export QUARTUS_ROOTDIR="$HOME/intelFPGA_lite/18.1/quartus"
           export PATH="$QUARTUS_ROOTDIR/bin:$QUARTUS_ROOTDIR/sopc_builder/bin:$PATH"
 
