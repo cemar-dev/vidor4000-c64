@@ -74,7 +74,7 @@ jobs:
                     IP_DIR="$QUARTUS_ROOTDIR/../ip/altera"
 
                     echo "=== CONTENUTO BLOCCO QSPI ==="
-                    sed -n '485,525p' "$IP_DIR/pgm/arduino_generic_qspi_controller2/arduino_generic_qspi_controller2_hw.tcl"
+                    grep -n -B 8 -A 30 'get_parameter_value DDASI' "$IP_DIR/pgm/arduino_generic_qspi_controller2/arduino_generic_qspi_controller2_hw.tcl"
 
                     echo "=== PATCH QSPI NON APPLICATA ==="
                     cat "$IP_DIR/pgm/arduino_generic_qspi_controller2/arduino_generic_qspi_controller2_hw.tcl.rej" || true
