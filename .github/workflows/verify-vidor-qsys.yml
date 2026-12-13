@@ -1,4 +1,4 @@
-
+```yaml
 name: Verifica generazione Qsys Vidor
 
 on:
@@ -84,8 +84,7 @@ jobs:
           path = Path(sys.argv[1])
           lines = path.read_text().splitlines(keepends=True)
 
-          # Individua il blocco DDASI principale, quello che contiene
-          # il commento "turn on use PSI pin".
+          # Individua il blocco DDASI principale.
           candidates = []
 
           for i, line in enumerate(lines):
@@ -106,8 +105,7 @@ jobs:
           start = candidates[0]
           indent = lines[start][:len(lines[start]) - len(lines[start].lstrip())]
 
-          # Individua l'ELSE esterno, riconoscendolo dal commento
-          # che segue nella versione Quartus 18.1.
+          # Individua l'ELSE esterno.
           end = None
 
           for j in range(start + 1, len(lines) - 1):
@@ -147,11 +145,33 @@ jobs:
           if "get_parameter_value ATOM" not in result:
               raise SystemExit("ERRORE: verifica parametro ATOM non riuscita")
 
+          # Corregge anche il secondo ramo di rename_port_name:
+          # qspi_pins non deve essere cercato dentro addr_adaption_1.
+          old_condition = 'if {$interface ne "atom_ports"} {'
+          new_condition = 'if {$interface ne "qspi_pins" && $interface ne "atom_ports"} {'
+
+          if result.count(old_condition) != 1:
+              raise SystemExit(
+                  "ERRORE: condizione rename_port_name non trovata "
+                  "una sola volta"
+              )
+
+          result = result.replace(old_condition, new_condition, 1)
+
+          if new_condition not in result:
+              raise SystemExit(
+                  "ERRORE: correzione rename_port_name non verificata"
+              )
+
           path.write_text(result)
           print("Correzione QSPI per Quartus 18.1 applicata.")
+          print("Correzione rename_port_name applicata.")
+
           PY
 
           echo "=== BLOCCO QSPI CORRETTO ==="
+          grep -n -A 20 'get_parameter_value DDASI' "$QSPI_TCL"
+
           echo "=== PROCEDURA RENAME_PORT_NAME ==="
           grep -n -B 15 -A 45 'proc rename_port_name' "$QSPI_TCL"
 
