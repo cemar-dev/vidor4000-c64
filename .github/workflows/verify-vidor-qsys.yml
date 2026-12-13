@@ -210,7 +210,7 @@ jobs:
           test -f "$QSF"
           test -f build/MKRVIDOR4000_graphics_lite_sys/synthesis/MKRVIDOR4000_graphics_lite_sys.qip
           test -f rtl/MKRVIDOR4000_graphics_top.v
-         test -f ../../constraints/MKRVIDOR4000/vidor_s_pins.qsf
+          test -f ../../constraints/MKRVIDOR4000/vidor_s_pins.qsf
 
           # Il repository pubblico non include meminit.qip.
           # Lo escludiamo solo dalla copia di test per verificare
