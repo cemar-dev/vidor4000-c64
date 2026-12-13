@@ -82,51 +82,74 @@ jobs:
           from pathlib import Path
 
           path = Path(sys.argv[1])
-          source = path.read_text()
+          lines = path.read_text().splitlines(keepends=True)
 
-          start = '    if {[ get_parameter_value DDASI ] eq "1"} {\n'
-          end_marker = '    } else {\n        # If use asmiblock, only for A10 and C10'
-          else_line = '    } else {\n'
+          # Individua il blocco DDASI principale, quello che contiene
+          # il commento "turn on use PSI pin".
+          candidates = []
 
-          if source.count(start) != 1:
-              raise SystemExit("ERRORE: blocco DDASI non trovato in modo univoco")
+          for i, line in enumerate(lines):
+              if 'get_parameter_value DDASI' not in line:
+                  continue
+              if 'eq "1"' not in line:
+                  continue
 
-          position = source.index(start)
-          end = source.find(end_marker, position)
+              nearby = lines[i + 1:i + 6]
+              if any("turn on use PSI pin" in x for x in nearby):
+                  candidates.append(i)
 
-          if end == -1:
-              raise SystemExit("ERRORE: fine del blocco DDASI non trovata")
+          if len(candidates) != 1:
+              raise SystemExit(
+                  f"ERRORE: trovati {len(candidates)} blocchi DDASI compatibili"
+              )
 
-          replacement = '''    if {[ get_parameter_value DDASI ] eq "1"} {
-              set_instance_parameter_value    asmi2_inst_qspi_ctrl CHIP_SELS      $CHIP_SELS
-              if {[ get_parameter_value ATOM ] eq "UNIDIRECTIONAL"} {
-                  set_instance_parameter_value    asmi2_inst_qspi_ctrl gui_use_gpio false
-                  set_instance_parameter_value    asmi2_inst_qspi_ctrl gui_use_asmiblock true
-                  add_interface qspi_pins conduit end
-                  set_interface_property qspi_pins EXPORT_OF asmi2_inst_qspi_ctrl.atom_ports
-                  set_interface_property qspi_pins PORT_NAME_MAP "atom_ports_dclk qspi_pins_dclk atom_ports_ncs qspi_pins_ncs atom_ports_dataout qspi_pins_dataout atom_ports_datain qspi_pins_datain atom_ports_dataoe qspi_pins_dataoe atom_ports_oe qspi_pins_oe"
-              } else {
-                  set_instance_parameter_value    asmi2_inst_qspi_ctrl gui_use_gpio true
-                  add_interface qspi_pins conduit end
-                  set_interface_property qspi_pins EXPORT_OF asmi2_inst_qspi_ctrl.qspi_pins
-                  set_interface_property qspi_pins PORT_NAME_MAP "flash_dclk_out qspi_pins_dclk flash_ncs qspi_pins_ncs flash_dataout qspi_pins_data"
-              }
-          } else {
+          start = candidates[0]
+          indent = lines[start][:len(lines[start]) - len(lines[start].lstrip())]
+
+          # Individua l'ELSE esterno, riconoscendolo dal commento
+          # che segue nella versione Quartus 18.1.
+          end = None
+
+          for j in range(start + 1, len(lines) - 1):
+              if lines[j].startswith(indent + "} else {"):
+                  if "If use asmiblock, only for A10 and C10" in lines[j + 1]:
+                      end = j
+                      break
+
+          if end is None:
+              raise SystemExit("ERRORE: ramo ELSE esterno DDASI non trovato")
+
+          replacement = f'''{indent}if {{[ get_parameter_value DDASI ] eq "1"}} {{
+          {indent}    set_instance_parameter_value asmi2_inst_qspi_ctrl CHIP_SELS $CHIP_SELS
+          {indent}    if {{[ get_parameter_value ATOM ] eq "UNIDIRECTIONAL"}} {{
+          {indent}        set_instance_parameter_value asmi2_inst_qspi_ctrl gui_use_gpio false
+          {indent}        set_instance_parameter_value asmi2_inst_qspi_ctrl gui_use_asmiblock true
+          {indent}        add_interface qspi_pins conduit end
+          {indent}        set_interface_property qspi_pins EXPORT_OF asmi2_inst_qspi_ctrl.atom_ports
+          {indent}        set_interface_property qspi_pins PORT_NAME_MAP "atom_ports_dclk qspi_pins_dclk atom_ports_ncs qspi_pins_ncs atom_ports_dataout qspi_pins_dataout atom_ports_datain qspi_pins_datain atom_ports_dataoe qspi_pins_dataoe atom_ports_oe qspi_pins_oe"
+          {indent}    }} else {{
+          {indent}        set_instance_parameter_value asmi2_inst_qspi_ctrl gui_use_gpio true
+          {indent}        add_interface qspi_pins conduit end
+          {indent}        set_interface_property qspi_pins EXPORT_OF asmi2_inst_qspi_ctrl.qspi_pins
+          {indent}        set_interface_property qspi_pins PORT_NAME_MAP "flash_dclk_out qspi_pins_dclk flash_ncs qspi_pins_ncs flash_dataout qspi_pins_data"
+          {indent}    }}
+          {indent}}} else {{
           '''
 
-          source = source[:position] + replacement + source[end + len(else_line):]
+          new_lines = replacement.splitlines(keepends=True)
+          lines = lines[:start] + new_lines + lines[end + 1:]
 
-          check = source[position:position + 1800]
-          if "get_parameter_value ATOM" not in check:
-              raise SystemExit("ERRORE: verifica ATOM non riuscita")
-          if "EXPORT_OF asmi2_inst_qspi_ctrl.atom_ports" not in check:
+          result = "".join(lines)
+
+          if "EXPORT_OF asmi2_inst_qspi_ctrl.atom_ports" not in result:
               raise SystemExit("ERRORE: verifica atom_ports non riuscita")
 
-          path.write_text(source)
+          if "get_parameter_value ATOM" not in result:
+              raise SystemExit("ERRORE: verifica parametro ATOM non riuscita")
+
+          path.write_text(result)
           print("Correzione QSPI per Quartus 18.1 applicata.")
           PY
-
-          rm -f "$QSPI_TCL.rej"
 
           echo "=== BLOCCO QSPI CORRETTO ==="
           grep -n -A 20 'get_parameter_value DDASI' "$QSPI_TCL"
