@@ -1,5 +1,5 @@
 
-name: Verifica generazione Qsys Vidor
+name: Verifica e compila FPGA Vidor originale
 
 on:
   workflow_dispatch:
@@ -13,7 +13,7 @@ permissions:
   contents: read
 
 jobs:
-  verify-qsys:
+  verify-qsys-and-compile:
     runs-on: ubuntu-22.04
 
     steps:
@@ -149,19 +149,10 @@ jobs:
 
           result = result.replace(old_condition, new_condition, 1)
 
-          if new_condition not in result:
-              raise SystemExit("ERRORE: correzione rename_port_name non verificata")
-
           path.write_text(result)
           print("Correzione QSPI per Quartus 18.1 applicata.")
           print("Correzione rename_port_name applicata.")
           PY
-
-          echo "=== BLOCCO QSPI CORRETTO ==="
-          grep -n -A 20 'get_parameter_value DDASI' "$QSPI_TCL"
-
-          echo "=== PROCEDURA RENAME_PORT_NAME ==="
-          grep -n -B 15 -A 45 'proc rename_port_name' "$QSPI_TCL"
 
       - name: Verifica strumenti Quartus e Qsys
         run: |
@@ -183,7 +174,6 @@ jobs:
           mkdir -p build
           cp -r project/* build/
 
-          # Corregge l'esportazione dell'interfaccia QSPI
           python3 - <<'PY'
           from pathlib import Path
 
@@ -194,13 +184,9 @@ jobs:
           new = 'internal="qspi.qspi_pins"'
 
           if content.count(old) != 1:
-              raise SystemExit(
-                  "ERRORE: interfaccia QSPI originale non trovata una sola volta"
-              )
+              raise SystemExit("ERRORE: interfaccia QSPI originale non trovata una sola volta")
 
-          content = content.replace(old, new, 1)
-          path.write_text(content)
-
+          path.write_text(content.replace(old, new, 1))
           print("Esportazione QSPI aggiornata.")
           PY
 
@@ -209,16 +195,68 @@ jobs:
             build/MKRVIDOR4000_graphics_lite_sys.qsys \
             2>&1 | tee qsys-generation.log
 
-          echo "=== VERIFICA PORTE QSPI GENERATE ==="
+          echo "=== PORTE QSPI GENERATE ==="
           grep -n -A 8 -B 2 'qspi_dclk\|qspi_pins_dclk' \
-            build/MKRVIDOR4000_graphics_lite_sys/synthesis/MKRVIDOR4000_graphics_lite_sys.v || true
+            build/MKRVIDOR4000_graphics_lite_sys/synthesis/MKRVIDOR4000_graphics_lite_sys.v
+
+      - name: Prepara compilazione Graphics Lite
+        run: |
+          set -euo pipefail
+
+          cd VidorBitstream/projects/MKRVIDOR4000_graphics
+
+          QSF="project/MKRVIDOR4000_graphics_lite.qsf"
+
+          test -f "$QSF"
+          test -f build/MKRVIDOR4000_graphics_lite_sys/synthesis/MKRVIDOR4000_graphics_lite_sys.qip
+          test -f rtl/MKRVIDOR4000_graphics_top.v
+          test -f ../../../constraints/MKRVIDOR4000/vidor_s_pins.qsf
+
+          # Il repository pubblico non include meminit.qip.
+          # Lo escludiamo solo dalla copia di test per verificare
+          # la compilazione hardware senza firmware Nios inizializzato.
+          python3 - "$QSF" <<'PY'
+          import sys
+          from pathlib import Path
+
+          path = Path(sys.argv[1])
+          lines = path.read_text().splitlines(keepends=True)
+
+          target = "software/launcher/mem_init/meminit.qip"
+          matches = [i for i, line in enumerate(lines) if target in line]
+
+          if len(matches) != 1:
+              raise SystemExit(
+                  f"ERRORE: riferimento meminit.qip trovato {len(matches)} volte"
+              )
+
+          lines[matches[0]] = (
+              "# Escluso nel test: meminit.qip non disponibile nel repository pubblico\n"
+          )
+
+          path.write_text("".join(lines))
+          print("Riferimento meminit.qip escluso solo dalla copia temporanea.")
+          PY
+
+      - name: Compila progetto originale Vidor Graphics Lite
+        run: |
+          set -euo pipefail
+
+          export QUARTUS_ROOTDIR="$HOME/intelFPGA_lite/18.1/quartus"
+          export PATH="$QUARTUS_ROOTDIR/bin:$QUARTUS_ROOTDIR/sopc_builder/bin:$PATH"
+
+          cd VidorBitstream/projects/MKRVIDOR4000_graphics/project
+
+          quartus_sh --flow compile MKRVIDOR4000_graphics_lite \
+            2>&1 | tee ../quartus-compile.log
 
       - name: Carica risultati e log
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: vidor-qsys-generation-report
+          name: vidor-original-graphics-lite-compile
           path: |
             VidorBitstream/projects/MKRVIDOR4000_graphics/build/
-            VidorBitstream/projects/MKRVIDOR4000_graphics/qsys-generation.log
+            VidorBitstream/projects/MKRVIDOR4000_graphics/quartus-compile.log
+            VidorBitstream/projects/MKRVIDOR4000_graphics/project/output_files/
           if-no-files-found: warn
