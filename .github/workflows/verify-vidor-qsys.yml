@@ -152,7 +152,8 @@ jobs:
           PY
 
           echo "=== BLOCCO QSPI CORRETTO ==="
-          grep -n -A 20 'get_parameter_value DDASI' "$QSPI_TCL"
+          echo "=== PROCEDURA RENAME_PORT_NAME ==="
+          grep -n -B 15 -A 45 'proc rename_port_name' "$QSPI_TCL"
 
       - name: Verifica strumenti Quartus e Qsys
         run: |
