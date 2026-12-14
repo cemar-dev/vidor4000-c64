@@ -176,6 +176,8 @@ jobs:
                   "else if (iAVL_READ && !iSDRAM_WAIT_REQUEST) begin",
               "else if (iAVL_WRITE) begin":
                   "else if (iAVL_WRITE && !iSDRAM_WAIT_REQUEST) begin",
+              "assign oAVL_WAIT_REQUEST=rAVL_WAIT|iSDRAM_WAIT_REQUEST;":
+                  "assign oAVL_WAIT_REQUEST=rAVL_WAIT|(iSDRAM_WAIT_REQUEST&rAVL_ACTIVE);",
           }
 
           for old, new in replacements.items():
