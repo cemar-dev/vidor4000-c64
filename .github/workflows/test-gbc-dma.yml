@@ -9,6 +9,7 @@ on:
     paths:
       - 'fpga/ip/GBC_SDRAM_DMA/rtl/**'
       - 'fpga/tb/tb_gbc_sdram_dma.v'
+      - 'fpga/tb/tb_gbc_sdram_dma_arbiter.v'
       - '.github/workflows/test-gbc-dma.yml'
 
 permissions:
@@ -27,7 +28,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y iverilog
 
-      - name: Compila testbench e DMA
+      - name: Compila testbench DMA originale
         run: |
           set -euo pipefail
 
@@ -39,8 +40,22 @@ jobs:
             fpga/ip/GBC_SDRAM_DMA/rtl/gbc_sdram_dma.v \
             fpga/tb/tb_gbc_sdram_dma.v
 
-      - name: Esegue simulazione
+      - name: Esegue testbench DMA originale
+        run: |
+          set -euo pipefail
+          vvp build/tb_gbc_sdram_dma
+
+      - name: Compila testbench SDRAM ARBITER
         run: |
           set -euo pipefail
 
-          vvp build/tb_gbc_sdram_dma
+          iverilog -g2012 -Wall \
+            -s tb_gbc_sdram_dma_arbiter \
+            -o build/tb_gbc_sdram_dma_arbiter \
+            fpga/ip/GBC_SDRAM_DMA/rtl/gbc_sdram_dma.v \
+            fpga/tb/tb_gbc_sdram_dma_arbiter.v
+
+      - name: Esegue testbench SDRAM ARBITER
+        run: |
+          set -euo pipefail
+          vvp build/tb_gbc_sdram_dma_arbiter
