@@ -28,6 +28,20 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y iverilog
 
+      - name: Scarica SDRAM_ARBITER originale Vidor
+        run: |
+          set -euo pipefail
+
+          mkdir -p build
+
+          curl -fsSL \
+            https://raw.githubusercontent.com/vidor-libraries/VidorBitstream/release/ip/SDRAM_ARBITER/rtl/SDRAM_ARBITER.v \
+            -o build/SDRAM_ARBITER.v
+
+          test -s build/SDRAM_ARBITER.v
+
+          echo "Sorgente SDRAM_ARBITER originale scaricato correttamente"
+
       - name: Compila testbench DMA originale
         run: |
           set -euo pipefail
