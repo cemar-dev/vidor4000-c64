@@ -9,6 +9,7 @@ on:
     paths:
       - '.github/workflows/verify-vidor-qsys.yml'
       - 'fpga/rtl/vidor_test_stream.v'
+      - 'fpga/rtl/gbc_video_framebuffer.v'
 
 permissions:
   contents: read
@@ -303,7 +304,7 @@ jobs:
           echo "Launcher, applicazione Nios e meminit.qip presenti."
           echo "Progetto Quartus pronto nella cartella build."
 
-      - name: Integra generatore video GBC di prova
+      - name: Integra framebuffer video GBC
         run: |
           set -euo pipefail
 
@@ -313,8 +314,8 @@ jobs:
           root = Path.cwd()
           project = root / "VidorBitstream/projects/MKRVIDOR4000_graphics"
           rtl = project / "rtl"
-          source = root / "fpga/rtl/vidor_test_stream.v"
-          target = rtl / "vidor_test_stream.v"
+          source = root / "fpga/rtl/gbc_video_framebuffer.v"
+          target = rtl / "gbc_video_framebuffer.v"
           top = rtl / "MKRVIDOR4000_graphics_top.v"
           qsf = project / "build/MKRVIDOR4000_graphics_lite.qsf"
 
@@ -352,8 +353,14 @@ jobs:
           assign arb_fb_ready =
               gbc_test_enable ? 1'b0 : fb_st_ready;
 
-          vidor_test_stream gbc_video_test (
+          gbc_video_framebuffer #(
+              .TEST_PATTERN(1)
+          ) gbc_video (
               .iCLK(wVID_CLK),
+              .iPIXEL_WE(1'b0),
+              .iPIXEL_X(8'd0),
+              .iPIXEL_Y(8'd0),
+              .iPIXEL_DATA(15'd0),
               .oDATA(test_fb_data),
               .oDATA_VALID(test_fb_dv),
               .oSTART(test_fb_start)
@@ -391,7 +398,7 @@ jobs:
 
           assignment = (
               "set_global_assignment -name VERILOG_FILE "
-              "../rtl/vidor_test_stream.v"
+              "../rtl/gbc_video_framebuffer.v"
           )
 
           qsf_code = qsf.read_text()
@@ -399,7 +406,7 @@ jobs:
           if assignment not in qsf_code:
               qsf.write_text(qsf_code.rstrip() + "\n" + assignment + "\n")
 
-          print("Generatore video GBC integrato.")
+          print("Framebuffer video GBC integrato nel percorso HDMI.")
           PY
 
       - name: Compila progetto originale Vidor Graphics Lite
