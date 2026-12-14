@@ -45,6 +45,7 @@ set_interface_property avl timingUnits Cycles
 add_interface_port avl oAVL_ADDRESS address Output ADDRESS_BITS
 add_interface_port avl oAVL_READ read Output 1
 add_interface_port avl oAVL_BURST_COUNT burstcount Output 6
+add_interface_port avl oAVL_BYTE_ENABLE byteenable Output 2
 add_interface_port avl iAVL_WAIT_REQUEST waitrequest Input 1
 add_interface_port avl iAVL_READ_DATA readdata Input 16
 add_interface_port avl iAVL_READ_DATA_VALID readdatavalid Input 1
