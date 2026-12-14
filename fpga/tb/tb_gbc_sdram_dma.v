@@ -4,7 +4,7 @@
 module tb_gbc_sdram_dma;
 
     localparam BASE_ADDR = 22'h001234;
-    localparam WORDS     = 16'd130;
+    localparam MAX_BURST = 63;
 
     reg clk = 0;
     always #5 clk = ~clk;
@@ -12,7 +12,7 @@ module tb_gbc_sdram_dma;
     reg reset = 1;
     reg start = 0;
     reg [21:0] base_address = BASE_ADDR;
-    reg [15:0] word_count = WORDS;
+    reg [15:0] word_count = 0;
 
     wire [21:0] avl_address;
     wire avl_read;
@@ -32,8 +32,13 @@ module tb_gbc_sdram_dma;
     integer accepted_bursts = 0;
     integer received_words = 0;
     integer model_remaining = 0;
+    integer case_words = 0;
+    integer expected_bursts = 0;
+    integer burst_words_issued = 0;
+    integer expected_len;
 
     reg [21:0] model_address = 0;
+    reg case_done = 0;
 
     gbc_sdram_dma dut (
         .iCLK(clk),
@@ -64,8 +69,7 @@ module tb_gbc_sdram_dma;
         end
     endfunction
 
-    // Modello SDRAM: introduce attese e restituisce
-    // tutti i dati richiesti dal DMA.
+    // Modello SDRAM e controllo dei burst.
     always @(posedge clk) begin
         if (reset) begin
             read_data_valid <= 0;
@@ -89,37 +93,34 @@ module tb_gbc_sdram_dma;
                 if (avl_byte_enable !== 2'b11)
                     $fatal(1, "Byte enable errato");
 
-                case (accepted_bursts)
-                    0: begin
-                        if (avl_burst_count !== 6'd63)
-                            $fatal(1, "Primo burst non vale 63");
-                    end
-                    1: begin
-                        if (avl_burst_count !== 6'd63)
-                            $fatal(1, "Secondo burst non vale 63");
-                    end
-                    2: begin
-                        if (avl_burst_count !== 6'd4)
-                            $fatal(1, "Terzo burst non vale 4");
-                    end
-                    default:
-                        $fatal(1, "Burst aggiuntivo inatteso");
-                endcase
+                expected_len = case_words - burst_words_issued;
 
-                if (avl_address !==
-                    (BASE_ADDR + accepted_bursts * 63))
-                    $fatal(1, "Indirizzo del burst errato");
+                if (expected_len > MAX_BURST)
+                    expected_len = MAX_BURST;
+
+                if (avl_burst_count !== expected_len)
+                    $fatal(1, "Burst errato: atteso %0d, ricevuto %0d",
+                           expected_len, avl_burst_count);
+
+                if (avl_address !== (BASE_ADDR + burst_words_issued))
+                    $fatal(1, "Indirizzo burst errato");
 
                 model_address <= avl_address;
                 model_remaining <= avl_burst_count;
-                accepted_bursts <= accepted_bursts + 1;
+
+                burst_words_issued =
+                    burst_words_issued + expected_len;
+
+                accepted_bursts = accepted_bursts + 1;
             end
         end
     end
 
-    // Genera waitrequest e controlla i dati ricevuti.
+    // Waitrequest e controllo dati/completamento.
     always @(negedge clk) begin
-        if (!reset) begin
+        if (reset) begin
+            wait_request = 0;
+        end else begin
             wait_request =
                 ((cycle_count % 7) == 0) ||
                 ((cycle_count % 7) == 1);
@@ -127,47 +128,88 @@ module tb_gbc_sdram_dma;
             cycle_count = cycle_count + 1;
 
             if (data_valid) begin
-                if (data_out !== make_data(BASE_ADDR + received_words))
+                if (data_out !==
+                    make_data(BASE_ADDR + received_words))
                     $fatal(1, "Dato errato alla parola %0d",
                            received_words);
 
                 received_words = received_words + 1;
             end
 
-            if (done) begin
-                if (received_words != WORDS)
+            if (done && !case_done) begin
+                if (received_words != case_words)
                     $fatal(1, "Ricevute %0d parole invece di %0d",
-                           received_words, WORDS);
+                           received_words, case_words);
 
-                if (accepted_bursts != 3)
-                    $fatal(1, "Numero burst errato: %0d",
-                           accepted_bursts);
+                if (accepted_bursts != expected_bursts)
+                    $fatal(1, "Burst: attesi %0d, ricevuti %0d",
+                           expected_bursts, accepted_bursts);
+
+                if (burst_words_issued != case_words)
+                    $fatal(1, "Numero totale parole nei burst errato");
 
                 if (busy)
                     $fatal(1, "BUSY ancora attivo al completamento");
 
-                $display("PASS: DMA verificato");
-                $display("Parole ricevute: %0d", received_words);
-                $display("Burst eseguiti: %0d", accepted_bursts);
-                $finish;
+                if (model_remaining != 0)
+                    $fatal(1, "Modello SDRAM non ha terminato");
+
+                $display("PASS: %0d parole, %0d burst",
+                         case_words, accepted_bursts);
+
+                case_done = 1;
             end
         end
     end
 
+    task run_case;
+        input integer words;
+        input integer bursts;
+        begin
+            @(negedge clk);
+            reset = 1;
+            start = 0;
+            wait_request = 0;
+
+            repeat (3) @(posedge clk);
+
+            @(negedge clk);
+
+            case_words = words;
+            expected_bursts = bursts;
+            word_count = words;
+
+            accepted_bursts = 0;
+            received_words = 0;
+            burst_words_issued = 0;
+            case_done = 0;
+
+            reset = 0;
+            start = 1;
+
+            @(negedge clk);
+            start = 0;
+
+            wait (case_done == 1);
+            @(posedge clk);
+        end
+    endtask
+
     initial begin
-        #20000;
-        $fatal(1, "TIMEOUT: DMA non ha completato il trasferimento");
+        run_case(1, 1);
+        run_case(63, 1);
+        run_case(64, 2);
+
+        $display("--------------------------------");
+        $display("PASS: TUTTI I TEST DMA SUPERATI");
+        $display("--------------------------------");
+
+        $finish;
     end
 
     initial begin
-        repeat (4) @(posedge clk);
-
-        @(negedge clk);
-        reset = 0;
-        start = 1;
-
-        @(negedge clk);
-        start = 0;
+        #100000;
+        $fatal(1, "TIMEOUT: simulazione DMA");
     end
 
 endmodule
