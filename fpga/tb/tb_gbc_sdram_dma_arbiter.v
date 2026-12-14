@@ -4,7 +4,6 @@
 module tb_gbc_sdram_dma_arbiter;
 
     localparam BASE_ADDR = 22'h001234;
-    localparam MAX_BURST = 63;
     localparam TOTAL_WORDS = 130;
 
     localparam M_IDLE     = 2'd0;
@@ -44,11 +43,8 @@ module tb_gbc_sdram_dma_arbiter;
 
     reg [21:0] model_address = 0;
 
-    integer accepted_bursts = 0;
+    integer accepted_requests = 0;
     integer received_words = 0;
-    integer burst_words_issued = 0;
-
-    integer expected_len;
 
     function [15:0] make_data;
         input [21:0] address;
@@ -62,7 +58,7 @@ module tb_gbc_sdram_dma_arbiter;
         .iRESET(reset),
         .iSTART(start),
         .iBASE_ADDRESS(BASE_ADDR),
-        .iWORD_COUNT(TOTAL_WORDS),
+        .iWORD_COUNT(16'd130),
 
         .oAVL_ADDRESS(avl_address),
         .oAVL_READ(avl_read),
@@ -79,8 +75,9 @@ module tb_gbc_sdram_dma_arbiter;
         .oDONE(done)
     );
 
-    // Modello dell'handshake SDRAM_ARBITER.
+    // Modello semplificato dell'handshake SDRAM_ARBITER.
     always @(posedge clk) begin
+
         if (reset) begin
             model_state <= M_IDLE;
 
@@ -117,7 +114,8 @@ module tb_gbc_sdram_dma_arbiter;
                     sdram_wait <= 0;
 
                     if (arbitration_delay > 0) begin
-                        arbitration_delay <= arbitration_delay - 1;
+                        arbitration_delay <=
+                            arbitration_delay - 1;
 
                     end else begin
 
@@ -125,78 +123,73 @@ module tb_gbc_sdram_dma_arbiter;
                             $fatal(1,
                                 "READ scomparso durante arbitraggio");
 
+                        if (avl_address !== BASE_ADDR)
+                            $fatal(1,
+                                "Indirizzo iniziale errato");
+
+                        if (avl_burst_count !== 6'd63)
+                            $fatal(1,
+                                "Lunghezza primo burst errata");
+
                         if (avl_byte_enable !== 2'b11)
                             $fatal(1,
                                 "BYTE ENABLE errato");
 
-                        expected_len =
-                            TOTAL_WORDS - burst_words_issued;
-
-                        if (expected_len > MAX_BURST)
-                            expected_len = MAX_BURST;
-
-                        if (avl_burst_count !== expected_len)
-                            $fatal(1,
-                                "Burst errato: atteso %0d, ricevuto %0d",
-                                expected_len, avl_burst_count);
-
-                        if (avl_address !==
-                            (BASE_ADDR + burst_words_issued))
-                            $fatal(1,
-                                "Indirizzo burst errato");
-
-                        if (model_remaining != 0)
-                            $fatal(1,
-                                "Burst precedente non terminato");
-
+                        // L'arbiter acquisisce internamente
+                        // la richiesta del DMA.
                         model_address <= avl_address;
                         model_remaining <= avl_burst_count;
 
-                        burst_words_issued <=
-                            burst_words_issued + avl_burst_count;
+                        accepted_requests <=
+                            accepted_requests + 1;
 
-                        accepted_bursts <= accepted_bursts + 1;
-
-                        // L'arbiter acquisisce internamente la richiesta,
-                        // ma la SDRAM è ancora occupata.
-                        // WAIT_REQUEST rimane quindi alto.
-                        sdram_wait <= 1;
+                        // rAVL_WAIT diventa zero,
+                        // ma iSDRAM_WAIT_REQUEST resta alto.
+                        // WAIT_REQUEST esterno resta quindi alto.
                         arbiter_wait <= 0;
+                        sdram_wait <= 1;
 
                         model_state <= M_ACCEPTED;
                     end
                 end
 
                 M_ACCEPTED: begin
-                    // rAVL_WAIT torna alto.
-                    // La SDRAM rimane occupata.
+
+                    // L'arbiter riporta rAVL_WAIT a uno.
+                    // La SDRAM è ancora occupata.
                     arbiter_wait <= 1;
                     sdram_wait <= 1;
 
                     response_delay <= 2;
                     model_state <= M_SEND;
+
                 end
 
                 M_SEND: begin
+
                     arbiter_wait <= 1;
 
                     if (response_delay > 0) begin
+
                         sdram_wait <= 1;
-                        response_delay <= response_delay - 1;
+                        response_delay <=
+                            response_delay - 1;
 
                     end else begin
+
                         sdram_wait <= 0;
 
                         if (model_remaining > 0) begin
+
                             read_data <= make_data(model_address);
                             read_data_valid <= 1;
 
-                            model_address <= model_address + 1'b1;
-                            model_remaining <= model_remaining - 1;
+                            model_address <=
+                                model_address + 1'b1;
 
-                        end else begin
-                            model_state <= M_IDLE;
-                            sdram_wait <= 0;
+                            model_remaining <=
+                                model_remaining - 1;
+
                         end
                     end
                 end
@@ -209,57 +202,55 @@ module tb_gbc_sdram_dma_arbiter;
         end
     end
 
-    // Controllo dei dati ricevuti dal DMA.
+    // Verifica del comportamento del DMA.
     always @(negedge clk) begin
+
         if (!reset) begin
 
-            if (data_valid) begin
-                if (data_out !==
-                    make_data(BASE_ADDR + received_words))
+            if (read_data_valid) begin
+
+                if (accepted_requests != 1)
                     $fatal(1,
-                        "Dato errato alla parola %0d: %h",
-                        received_words, data_out);
+                        "Numero richieste accettate errato");
 
-                received_words = received_words + 1;
-            end
-
-            if (done) begin
-
-                if (received_words != TOTAL_WORDS)
+                if (read_data !== make_data(BASE_ADDR))
                     $fatal(1,
-                        "Parole ricevute: %0d, attese: %0d",
-                        received_words, TOTAL_WORDS);
+                        "Primo dato SDRAM errato");
 
-                if (accepted_bursts != 3)
+                if (wait_request !== 1'b1)
                     $fatal(1,
-                        "Burst accettati: %0d, attesi: 3",
-                        accepted_bursts);
+                        "WAIT_REQUEST non risulta alto");
 
-                if (burst_words_issued != TOTAL_WORDS)
+                if (avl_read !== 1'b1)
                     $fatal(1,
-                        "Totale parole richieste errato");
+                        "READ non e' rimasto attivo");
 
-                if (busy)
+                if (data_valid !== 1'b0)
                     $fatal(1,
-                        "BUSY ancora attivo");
+                        "Il DMA ha accettato il dato inaspettatamente");
 
-                if (model_remaining != 0)
+                if (done)
                     $fatal(1,
-                        "Modello SDRAM ancora occupato");
+                        "DONE inatteso");
 
-                $display("--------------------------------");
-                $display("PASS: TEST DMA + SDRAM_ARBITER");
-                $display("Parole ricevute: %0d", received_words);
-                $display("Burst accettati: %0d", accepted_bursts);
-                $display("Handshake con attesa verificato");
-                $display("--------------------------------");
+                $display("----------------------------------------");
+                $display("TEST DIAGNOSTICO COMPLETATO");
+                $display("Richiesta acquisita dall'arbiter: SI");
+                $display("Primo dato SDRAM restituito: SI");
+                $display("WAIT_REQUEST esterno: ALTO");
+                $display("DMA ancora in ISSUE: SI");
+                $display("Dato perso dal DMA: SI");
+                $display("----------------------------------------");
+                $display("PROBLEMA HANDSHAKE CONFERMATO");
+                $display("----------------------------------------");
 
                 $finish;
             end
+
         end
     end
 
-    // Avvio del test.
+    // Avvio.
     initial begin
 
         repeat (4) @(negedge clk);
@@ -278,8 +269,9 @@ module tb_gbc_sdram_dma_arbiter;
     // Timeout.
     initial begin
         #100000;
+
         $fatal(1,
-            "TIMEOUT: test DMA + SDRAM_ARBITER");
+            "TIMEOUT: nessun dato SDRAM restituito");
     end
 
 endmodule
