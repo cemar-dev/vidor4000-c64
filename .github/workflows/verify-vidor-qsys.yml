@@ -156,6 +156,37 @@ jobs:
           print("Correzione rename_port_name applicata.")
           PY
 
+      - name: Corregge handshake Avalon SDRAM
+        run: |
+          set -euo pipefail
+
+          FILE="VidorBitstream/ip/SDRAM_ARBITER/rtl/SDRAM_ARBITER.v"
+
+          python3 - "$FILE" <<'PY'
+          import sys
+          from pathlib import Path
+
+          path = Path(sys.argv[1])
+          code = path.read_text()
+
+          replacements = {
+              "else if (iAVL_READ) begin":
+                  "else if (iAVL_READ && !iSDRAM_WAIT_REQUEST) begin",
+              "else if (iAVL_WRITE) begin":
+                  "else if (iAVL_WRITE && !iSDRAM_WAIT_REQUEST) begin",
+          }
+
+          for old, new in replacements.items():
+              if code.count(old) != 1:
+                  raise SystemExit(
+                      f"ERRORE: istruzione non trovata una sola volta: {old}"
+                  )
+              code = code.replace(old, new, 1)
+
+          path.write_text(code)
+          print("Handshake Avalon SDRAM corretto.")
+          PY
+
       - name: Verifica strumenti Quartus e Qsys
         run: |
           export QUARTUS_ROOTDIR="$HOME/intelFPGA_lite/18.1/quartus"
