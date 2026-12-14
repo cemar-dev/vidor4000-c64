@@ -382,6 +382,41 @@ jobs:
           quartus_sh --flow compile MKRVIDOR4000_graphics_lite \
             2>&1 | tee ../quartus-compile.log
 
+      - name: Genera app.ttf e signature.h
+        run: |
+          set -euo pipefail
+
+          NIOS_SHELL="$(find "$HOME/intelFPGA_lite/18.1" \
+            -type f -name nios2_command_shell.sh -print -quit)"
+
+          if [ -z "$NIOS_SHELL" ]; then
+            echo "ERRORE: Nios II Command Shell non trovato"
+            exit 1
+          fi
+
+          cat > /tmp/create_vidor_image.sh <<'SH'
+          #!/usr/bin/env bash
+          set -euo pipefail
+
+          export QUARTUS_ROOTDIR="$HOME/intelFPGA_lite/18.1/quartus"
+          export PATH="$QUARTUS_ROOTDIR/bin:$QUARTUS_ROOTDIR/sopc_builder/bin:$PATH"
+
+          cd "$GITHUB_WORKSPACE/VidorBitstream/projects/MKRVIDOR4000_graphics"
+
+          echo "=== GENERAZIONE IMMAGINE COMPOSITA VIDOR ==="
+          source ../../TOOLS/scripts/create_image.sh
+
+          echo "=== VERIFICA FILE FINALI ==="
+          test -s build/output_files/app.ttf
+          test -s build/output_files/signature.h
+
+          ls -lh build/output_files/app.ttf
+          ls -lh build/output_files/signature.h
+          SH
+
+          chmod +x /tmp/create_vidor_image.sh
+          "$NIOS_SHELL" /tmp/create_vidor_image.sh
+
       - name: Carica risultati e log
         if: always()
         uses: actions/upload-artifact@v4
