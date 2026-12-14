@@ -3,32 +3,32 @@ module gbc_sdram_dma #(
     parameter ADDRESS_BITS = 22,
     parameter MAX_BURST = 63
 )(
-    input  wire                    iCLK,
-    input  wire                    iRESET,
+    input wire iCLK,
+    input wire iRESET,
 
-    // Comando DMA
-    input  wire                    iSTART,
-    input  wire [ADDRESS_BITS-1:0] iBASE_ADDRESS,
-    input  wire [15:0]             iWORD_COUNT,
+    input wire iSTART,
+    input wire [ADDRESS_BITS-1:0] iBASE_ADDRESS,
+    input wire [15:0] iWORD_COUNT,
 
-    // Master Avalon SDRAM
     output wire [ADDRESS_BITS-1:0] oAVL_ADDRESS,
-    output wire                    oAVL_READ,
-    output wire [5:0]               oAVL_BURST_COUNT,
-    input  wire                    iAVL_WAIT_REQUEST,
-    input  wire [15:0]              iAVL_READ_DATA,
-    input  wire                    iAVL_READ_DATA_VALID,
+    output wire oAVL_READ,
+    output wire [5:0] oAVL_BURST_COUNT,
+    output wire [1:0] oAVL_BYTE_ENABLE,
 
-    // Stream dati
-    output wire [15:0]              oDATA,
-    output wire                    oDATA_VALID,
-    output reg                     oBUSY,
-    output reg                     oDONE
+    input wire iAVL_WAIT_REQUEST,
+    input wire [15:0] iAVL_READ_DATA,
+    input wire iAVL_READ_DATA_VALID,
+
+    output wire [15:0] oDATA,
+    output wire oDATA_VALID,
+    output reg oBUSY,
+    output reg oDONE
 );
 
     localparam IDLE    = 2'd0;
-    localparam ISSUE   = 2'd1;
-    localparam RECEIVE = 2'd2;
+    localparam PREPARE = 2'd1;
+    localparam ISSUE   = 2'd2;
+    localparam RECEIVE = 2'd3;
 
     reg [1:0] state;
 
@@ -40,6 +40,7 @@ module gbc_sdram_dma #(
     assign oAVL_ADDRESS = address;
     assign oAVL_READ = (state == ISSUE);
     assign oAVL_BURST_COUNT = burst_length;
+    assign oAVL_BYTE_ENABLE = 2'b11;
 
     assign oDATA = iAVL_READ_DATA;
     assign oDATA_VALID =
@@ -64,43 +65,37 @@ module gbc_sdram_dma #(
                 IDLE: begin
                     oBUSY <= 0;
 
-                    if (iSTART) begin
-                        if (iWORD_COUNT == 0) begin
-                            oDONE <= 1;
-                        end else begin
-                            address <= iBASE_ADDRESS;
-                            words_remaining <= iWORD_COUNT;
-                            oBUSY <= 1;
-                            state <= ISSUE;
-                        end
+                    if (iSTART && iWORD_COUNT != 0) begin
+                        address <= iBASE_ADDRESS;
+                        words_remaining <= iWORD_COUNT;
+                        oBUSY <= 1;
+                        state <= PREPARE;
                     end
+                    else if (iSTART) begin
+                        oDONE <= 1;
+                    end
+                end
+
+                PREPARE: begin
+                    if (words_remaining > MAX_BURST) begin
+                        burst_length <= MAX_BURST;
+                        burst_remaining <= MAX_BURST;
+                    end else begin
+                        burst_length <= words_remaining[5:0];
+                        burst_remaining <= words_remaining;
+                    end
+
+                    state <= ISSUE;
                 end
 
                 ISSUE: begin
-
                     if (!iAVL_WAIT_REQUEST) begin
-
-                        if (words_remaining > MAX_BURST)
-                            burst_length <= MAX_BURST;
-                        else
-                            burst_length <= words_remaining[5:0];
-
-                        if (words_remaining > MAX_BURST)
-                            burst_remaining <= MAX_BURST;
-                        else
-                            burst_remaining <= words_remaining;
-
-                        address <= address +
-                            ((words_remaining > MAX_BURST) ?
-                             MAX_BURST : words_remaining);
-
+                        address <= address + burst_length;
                         state <= RECEIVE;
                     end
-
                 end
 
                 RECEIVE: begin
-
                     if (iAVL_READ_DATA_VALID) begin
 
                         words_remaining <= words_remaining - 1'b1;
@@ -113,13 +108,11 @@ module gbc_sdram_dma #(
                                 oBUSY <= 0;
                                 oDONE <= 1;
                             end else begin
-                                state <= ISSUE;
+                                state <= PREPARE;
                             end
 
                         end
-
                     end
-
                 end
 
                 default: begin
