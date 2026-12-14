@@ -10,6 +10,7 @@ on:
       - '.github/workflows/verify-vidor-qsys.yml'
       - 'fpga/rtl/vidor_test_stream.v'
       - 'fpga/rtl/gbc_video_framebuffer.v'
+      - 'fpga/ip/GBC_SDRAM_DMA/rtl/**'
 
 permissions:
   contents: read
@@ -196,7 +197,7 @@ jobs:
           quartus_sh --version
           qsys-generate --help
 
-      - name: Genera sistema Qsys originale Vidor
+      - name: Genera sistema Qsys originale Vidor con DMA
         run: |
           set -euo pipefail
 
@@ -208,23 +209,97 @@ jobs:
           mkdir -p build
           cp -r project/* build/
 
-          python3 - <<'PY'
+          # Copia il componente IP personalizzato
+          mkdir -p build/ip
+          cp -r "$GITHUB_WORKSPACE/fpga/ip/GBC_SDRAM_DMA" build/ip/
+
+          test -s build/ip/GBC_SDRAM_DMA/rtl/gbc_sdram_dma.v
+          test -s build/ip/GBC_SDRAM_DMA/rtl/gbc_sdram_dma_hw.tcl
+
+          python3 <<'PY'
           from pathlib import Path
 
           path = Path("build/MKRVIDOR4000_graphics_lite_sys.qsys")
-          content = path.read_text()
+          code = path.read_text()
 
           old = 'internal="qspi.atom_ports"'
           new = 'internal="qspi.qspi_pins"'
 
-          if content.count(old) != 1:
-              raise SystemExit("ERRORE: interfaccia QSPI originale non trovata una sola volta")
+          if code.count(old) != 1:
+              raise SystemExit("ERRORE: interfaccia QSPI originale non trovata")
 
-          path.write_text(content.replace(old, new, 1))
-          print("Esportazione QSPI aggiornata.")
+          code = code.replace(old, new, 1)
+
+          # Esporta i segnali di comando e dati del DMA
+          interface_anchor = ' <module name="FBST_0"'
+
+          interface = (
+              ' <interface name="gbc_dma_ctrl" '
+              'internal="GBC_SDRAM_DMA_0.ctrl" '
+              'type="conduit" dir="end" />\n'
+          )
+
+          if code.count(interface_anchor) != 1:
+              raise SystemExit("ERRORE: punto interfaccia Qsys non trovato")
+
+          code = code.replace(
+              interface_anchor, interface + interface_anchor, 1
+          )
+
+          # Inserisce il componente DMA
+          module_anchor = ' <module name="SDRAM_ARBITER"'
+
+          module = """\
+          <module name="GBC_SDRAM_DMA_0" kind="gbc_sdram_dma"
+                  version="1.0" enabled="1">
+           <parameter name="ADDRESS_BITS" value="22" />
+           <parameter name="MAX_BURST" value="63" />
+          </module>
+          """
+
+          if code.count(module_anchor) != 1:
+              raise SystemExit("ERRORE: modulo SDRAM_ARBITER non trovato")
+
+          code = code.replace(module_anchor, module + module_anchor, 1)
+
+          # Collega DMA, clock, reset e arbitro SDRAM
+          connection_anchor = (
+              ' <connection kind="clock" version="18.1" '
+              'start="clk.clk" end="sdram.clk" />'
+          )
+
+          connections = """\
+          <connection kind="avalon" version="18.1"
+                      start="GBC_SDRAM_DMA_0.avl"
+                      end="SDRAM_ARBITER.avl">
+           <parameter name="arbitrationPriority" value="1" />
+           <parameter name="baseAddress" value="0x0000" />
+           <parameter name="defaultConnection" value="false" />
+          </connection>
+
+          <connection kind="clock" version="18.1"
+                      start="clk.clk"
+                      end="GBC_SDRAM_DMA_0.clock" />
+
+          <connection kind="reset" version="18.1"
+                      start="clk.clk_reset"
+                      end="GBC_SDRAM_DMA_0.reset" />
+
+          """
+
+          if code.count(connection_anchor) != 1:
+              raise SystemExit("ERRORE: punto connessioni Qsys non trovato")
+
+          code = code.replace(
+              connection_anchor, connections + connection_anchor, 1
+          )
+
+          path.write_text(code)
+          print("Qsys aggiornato con il DMA GBC.")
           PY
 
           qsys-generate \
+            --search-path="$PWD/build/ip" \
             --synthesis=VERILOG \
             build/MKRVIDOR4000_graphics_lite_sys.qsys \
             2>&1 | tee qsys-generation.log
@@ -279,7 +354,7 @@ jobs:
             exit 1
           fi
 
-          echo "Applicazione Nios II generata:"
+          echo "Applicazione Nios generata:"
           ls -lh "$APP_ELF"
           SH
 
@@ -302,111 +377,42 @@ jobs:
           test -s ../../constraints/MKRVIDOR4000/vidor_s_pins.qsf
 
           echo "Launcher, applicazione Nios e meminit.qip presenti."
-          echo "Progetto Quartus pronto nella cartella build."
+          echo "Progetto Quartus pronto."
 
-      - name: Integra framebuffer video GBC
+      - name: Collega DMA GBC inattivo al top Vidor
         run: |
           set -euo pipefail
 
           python3 <<'PY'
           from pathlib import Path
 
-          root = Path.cwd()
-          project = root / "VidorBitstream/projects/MKRVIDOR4000_graphics"
-          rtl = project / "rtl"
-          source = root / "fpga/rtl/gbc_video_framebuffer.v"
-          target = rtl / "gbc_video_framebuffer.v"
-          top = rtl / "MKRVIDOR4000_graphics_top.v"
-          qsf = project / "build/MKRVIDOR4000_graphics_lite.qsf"
+          top = Path(
+              "VidorBitstream/projects/MKRVIDOR4000_graphics/"
+              "rtl/MKRVIDOR4000_graphics_top.v"
+          )
 
-          for path in (source, top, qsf):
-              if not path.is_file():
-                  raise SystemExit(f"ERRORE: file non trovato: {path}")
-
-          target.write_text(source.read_text())
           code = top.read_text()
 
-          old_decl = (
-              "wire fb_st_start,fb_st_dv,fb_st_ready;\n"
-              "wire [30:0] fb_st_data;"
-          )
+          anchor = "\t\t.clk_clk                (wMEM_CLK),"
 
-          new_decl = """\
-          wire fb_st_start,fb_st_dv,fb_st_ready;
-          wire [30:0] fb_st_data;
+          replacement = """\
+                  .gbc_dma_ctrl_start         (1'b0),
+                  .gbc_dma_ctrl_base_address  (22'd0),
+                  .gbc_dma_ctrl_word_count    (16'd0),
+                  .gbc_dma_ctrl_data          (),
+                  .gbc_dma_ctrl_data_valid   (),
+                  .gbc_dma_ctrl_busy         (),
+                  .gbc_dma_ctrl_done         (),
 
-          wire [30:0] arb_fb_data;
-          wire arb_fb_start, arb_fb_dv, arb_fb_ready;
+          """ + anchor
 
-          wire [30:0] test_fb_data;
-          wire test_fb_start, test_fb_dv;
+          if code.count(anchor) != 1:
+              raise SystemExit("ERRORE: istanza Qsys non trovata")
 
-          wire gbc_test_enable = 1'b1;
-
-          wire [30:0] fb_st_data_mux =
-              gbc_test_enable ? test_fb_data : arb_fb_data;
-          wire fb_st_start_mux =
-              gbc_test_enable ? test_fb_start : arb_fb_start;
-          wire fb_st_dv_mux =
-              gbc_test_enable ? test_fb_dv : arb_fb_dv;
-
-          assign arb_fb_ready =
-              gbc_test_enable ? 1'b0 : fb_st_ready;
-
-          gbc_video_framebuffer #(
-              .TEST_PATTERN(1)
-          ) gbc_video (
-              .iCLK(wVID_CLK),
-              .iPIXEL_WE(1'b0),
-              .iPIXEL_X(8'd0),
-              .iPIXEL_Y(8'd0),
-              .iPIXEL_DATA(15'd0),
-              .oDATA(test_fb_data),
-              .oDATA_VALID(test_fb_dv),
-              .oSTART(test_fb_start)
-          );
-          """
-
-          if code.count(old_decl) != 1:
-              raise SystemExit("ERRORE: dichiarazioni FBST non trovate")
-
-          code = code.replace(old_decl, new_decl, 1)
-
-          replacements = {
-              ".arb_fb_rdy             (fb_st_ready)":
-                  ".arb_fb_rdy             (arb_fb_ready)",
-              ".arb_fb_data            (fb_st_data)":
-                  ".arb_fb_data            (arb_fb_data)",
-              ".arb_fb_dv              (fb_st_dv)":
-                  ".arb_fb_dv              (arb_fb_dv)",
-              ".arb_fb_start           (fb_st_start)":
-                  ".arb_fb_start           (arb_fb_start)",
-              ".fb_st_start            (fb_st_start)":
-                  ".fb_st_start            (fb_st_start_mux)",
-              ".fb_st_data             (fb_st_data)":
-                  ".fb_st_data             (fb_st_data_mux)",
-              ".fb_st_dv               (fb_st_dv)":
-                  ".fb_st_dv               (fb_st_dv_mux)"
-          }
-
-          for old, new in replacements.items():
-              if code.count(old) != 1:
-                  raise SystemExit(f"ERRORE: collegamento non trovato: {old}")
-              code = code.replace(old, new, 1)
-
+          code = code.replace(anchor, replacement, 1)
           top.write_text(code)
 
-          assignment = (
-              "set_global_assignment -name VERILOG_FILE "
-              "../rtl/gbc_video_framebuffer.v"
-          )
-
-          qsf_code = qsf.read_text()
-
-          if assignment not in qsf_code:
-              qsf.write_text(qsf_code.rstrip() + "\n" + assignment + "\n")
-
-          print("Framebuffer video GBC integrato nel percorso HDMI.")
+          print("DMA collegato e mantenuto inattivo.")
           PY
 
       - name: Compila progetto originale Vidor Graphics Lite
