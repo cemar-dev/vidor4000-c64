@@ -35,9 +35,8 @@ jobs:
           sudo apt-get install -y \
             wget curl tar bzip2 unzip p7zip-full \
             libc6:i386 libncurses5:i386 libstdc++6:i386 \
-            libxft2:i386 libxext6:i386 libxtst6:i386 libxi6:i386 dos2unix
-            libxft2:i386 libxext6:i386 libxtst6:i386 libxi6:i386 dos2unix \
-            golang-go
+            libxft2:i386 libxext6:i386 libxtst6:i386 libxi6:i386 \
+            dos2unix golang-go
 
       - name: Scarica e installa Quartus 18.1 Lite
         run: |
