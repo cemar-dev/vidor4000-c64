@@ -299,7 +299,7 @@ jobs:
           PY
 
           qsys-generate \
-            --search-path="$PWD/build/ip" \
+            --search-path="$PWD/../../ip,$PWD/build/ip/GBC_SDRAM_DMA/rtl,$" \
             --synthesis=VERILOG \
             build/MKRVIDOR4000_graphics_lite_sys.qsys \
             2>&1 | tee qsys-generation.log
