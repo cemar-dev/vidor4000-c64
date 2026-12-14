@@ -36,6 +36,8 @@ jobs:
             wget curl tar bzip2 unzip p7zip-full \
             libc6:i386 libncurses5:i386 libstdc++6:i386 \
             libxft2:i386 libxext6:i386 libxtst6:i386 libxi6:i386 dos2unix
+            libxft2:i386 libxext6:i386 libxtst6:i386 libxi6:i386 dos2unix \
+            golang-go
 
       - name: Scarica e installa Quartus 18.1 Lite
         run: |
@@ -381,6 +383,17 @@ jobs:
 
           quartus_sh --flow compile MKRVIDOR4000_graphics_lite \
             2>&1 | tee ../quartus-compile.log
+
+      - name: Compila makeCompositeBinary
+        run: |
+          set -euo pipefail
+
+          cd VidorBitstream/TOOLS/makeCompositeBinary
+
+          go build -o makeCompositeBinary make_composite_binary.go
+
+          test -s makeCompositeBinary
+          ls -lh makeCompositeBinary
 
       - name: Genera app.ttf e signature.h
         run: |
