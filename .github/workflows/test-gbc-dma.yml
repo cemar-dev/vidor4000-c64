@@ -42,6 +42,39 @@ jobs:
 
           echo "Sorgente SDRAM_ARBITER originale scaricato correttamente"
 
+
+      - name: Applica patch handshake Avalon alla copia di simulazione
+        run: |
+          set -euo pipefail
+
+          python3 - <<'PY'
+          from pathlib import Path
+
+          path = Path("build/SDRAM_ARBITER.v")
+          source = path.read_text()
+
+          replacements = {
+              "else if (iAVL_READ) begin":
+                  "else if (iAVL_READ && !iSDRAM_WAIT_REQUEST) begin",
+              "else if (iAVL_WRITE) begin":
+                  "else if (iAVL_WRITE && !iSDRAM_WAIT_REQUEST) begin",
+              "assign oAVL_WAIT_REQUEST=rAVL_WAIT|iSDRAM_WAIT_REQUEST;":
+                  "assign oAVL_WAIT_REQUEST=rAVL_WAIT|(iSDRAM_WAIT_REQUEST&rAVL_ACTIVE);",
+          }
+
+          for old, new in replacements.items():
+              count = source.count(old)
+              if count != 1:
+                  raise SystemExit(
+                      f"ERRORE: attesa una occorrenza, trovate {count}: {old}"
+                  )
+              source = source.replace(old, new, 1)
+
+          path.write_text(source)
+          print("Patch handshake Avalon applicata: 3 sostituzioni verificate.")
+          PY
+
+
       - name: Compila testbench DMA originale
         run: |
           set -euo pipefail
