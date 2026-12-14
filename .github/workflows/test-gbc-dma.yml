@@ -1,0 +1,46 @@
+
+name: Simulazione RTL DMA GBC
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - test-vidorbitstream-build
+    paths:
+      - 'fpga/ip/GBC_SDRAM_DMA/rtl/**'
+      - 'fpga/tb/tb_gbc_sdram_dma.v'
+      - '.github/workflows/test-gbc-dma.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  simulate-dma:
+    runs-on: ubuntu-22.04
+
+    steps:
+      - name: Checkout progetto
+        uses: actions/checkout@v4
+
+      - name: Installa Icarus Verilog
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y iverilog
+
+      - name: Compila testbench e DMA
+        run: |
+          set -euo pipefail
+
+          mkdir -p build
+
+          iverilog -g2012 -Wall \
+            -s tb_gbc_sdram_dma \
+            -o build/tb_gbc_sdram_dma \
+            fpga/ip/GBC_SDRAM_DMA/rtl/gbc_sdram_dma.v \
+            fpga/tb/tb_gbc_sdram_dma.v
+
+      - name: Esegue simulazione
+        run: |
+          set -euo pipefail
+
+          vvp build/tb_gbc_sdram_dma
