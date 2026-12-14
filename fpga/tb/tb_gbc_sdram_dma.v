@@ -162,13 +162,18 @@ module tb_gbc_sdram_dma;
         end
     end
 
+    // Esegue un trasferimento, con reset opzionale.
     task run_case;
         input integer words;
         input integer bursts;
+        input integer apply_reset;
         begin
             @(negedge clk);
-            reset = 1;
             start = 0;
+
+            if (apply_reset)
+                reset = 1;
+
             wait_request = 0;
 
             repeat (3) @(posedge clk);
@@ -196,12 +201,13 @@ module tb_gbc_sdram_dma;
     endtask
 
     initial begin
-        run_case(1, 1);
-        run_case(63, 1);
-        run_case(64, 2);
+        run_case(1, 1, 1);
+        run_case(63, 1, 0);
+        run_case(64, 2, 0);
 
         $display("--------------------------------");
         $display("PASS: TUTTI I TEST DMA SUPERATI");
+        $display("Trasferimenti consecutivi senza reset");
         $display("--------------------------------");
 
         $finish;
