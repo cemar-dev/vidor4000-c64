@@ -404,6 +404,7 @@ jobs:
           cd "$GITHUB_WORKSPACE/VidorBitstream/projects/MKRVIDOR4000_graphics"
 
           echo "=== GENERAZIONE IMMAGINE COMPOSITA VIDOR ==="
+          export PROJECT_NAME="MKRVIDOR4000_graphics_lite"
           source ../../TOOLS/scripts/create_image.sh
 
           echo "=== VERIFICA FILE FINALI ==="
