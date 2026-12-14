@@ -69,7 +69,7 @@ module tb_gbc_sdram_dma;
         end
     endfunction
 
-    // Modello SDRAM e controllo dei burst.
+    // Modello SDRAM.
     always @(posedge clk) begin
         if (reset) begin
             read_data_valid <= 0;
@@ -116,7 +116,7 @@ module tb_gbc_sdram_dma;
         end
     end
 
-    // Waitrequest e controllo dati/completamento.
+    // Waitrequest e controllo dati.
     always @(negedge clk) begin
         if (reset) begin
             wait_request = 0;
@@ -162,7 +162,7 @@ module tb_gbc_sdram_dma;
         end
     end
 
-    // Esegue un trasferimento, con reset opzionale.
+    // Trasferimento normale.
     task run_case;
         input integer words;
         input integer bursts;
@@ -200,14 +200,86 @@ module tb_gbc_sdram_dma;
         end
     endtask
 
+    // Avvia un trasferimento e lo interrompe con reset.
+    task run_reset_case;
+        begin
+            @(negedge clk);
+
+            reset = 1;
+            start = 0;
+
+            repeat (3) @(posedge clk);
+
+            @(negedge clk);
+
+            case_words = 130;
+            expected_bursts = 3;
+            word_count = 130;
+
+            accepted_bursts = 0;
+            received_words = 0;
+            burst_words_issued = 0;
+            case_done = 0;
+
+            reset = 0;
+            start = 1;
+
+            @(negedge clk);
+            start = 0;
+
+            // Attende almeno 8 parole ricevute.
+            wait (received_words >= 8);
+
+            @(negedge clk);
+            reset = 1;
+
+            // Attende che il reset sia acquisito.
+            repeat (3) @(posedge clk);
+            #1;
+
+            if (busy)
+                $fatal(1, "RESET: BUSY ancora attivo");
+
+            if (done)
+                $fatal(1, "RESET: DONE attivo");
+
+            if (avl_read)
+                $fatal(1, "RESET: READ ancora attivo");
+
+            if (data_valid)
+                $fatal(1, "RESET: DATA_VALID ancora attivo");
+
+            if (model_remaining != 0)
+                $fatal(1, "RESET: modello SDRAM non azzerato");
+
+            if (read_data_valid)
+                $fatal(1, "RESET: READ_DATA_VALID ancora attivo");
+
+            $display("PASS: reset durante trasferimento");
+            $display("Parole ricevute prima del reset: %0d",
+                     received_words);
+
+            @(negedge clk);
+            reset = 0;
+        end
+    endtask
+
     initial begin
+
+        // Casi limite e trasferimenti consecutivi.
         run_case(1, 1, 1);
         run_case(63, 1, 0);
         run_case(64, 2, 0);
 
+        // Reset durante un trasferimento da 130 parole.
+        run_reset_case();
+
+        // Verifica che il DMA riparta dopo il reset.
+        run_case(64, 2, 0);
+
         $display("--------------------------------");
         $display("PASS: TUTTI I TEST DMA SUPERATI");
-        $display("Trasferimenti consecutivi senza reset");
+        $display("Burst, trasferimenti consecutivi, reset e ripartenza");
         $display("--------------------------------");
 
         $finish;
