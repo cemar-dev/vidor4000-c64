@@ -77,6 +77,7 @@ module gbc_video_framebuffer #(
             test_pixel = 15'b11111_00000_00000;
     end
 
+    // Scrittura della memoria video
     always @(posedge iCLK) begin
         if (TEST_PATTERN != 0) begin
 
@@ -123,21 +124,25 @@ module gbc_video_framebuffer #(
     reg [14:0] pixel_q = 0;
     reg valid_q = 0;
     reg start_q = 0;
+    reg gbc_area_q = 0;
+
+    wire [14:0] ram_read_addr =
+        gbc_area ? read_addr : 15'd0;
 
     always @(posedge iCLK) begin
+        pixel_q <= frame_mem[ram_read_addr];
 
-        if (gbc_area)
-            pixel_q <= frame_mem[read_addr];
-        else if (h_cnt < HRES && v_cnt < VRES)
-            pixel_q <= 15'b00010_00010_00100;
-        else
-            pixel_q <= 15'b0;
+        gbc_area_q <= gbc_area;
 
         valid_q <= (h_cnt < HRES) && (v_cnt < VRES);
         start_q <= (h_cnt == 0) && (v_cnt == VRES);
     end
 
-    assign oDATA = {1'b0, pixel_q, pixel_q};
+    // Selezione pixel GBC o colore di sfondo
+    wire [14:0] pixel_out =
+        gbc_area_q ? pixel_q : 15'b00010_00010_00100;
+
+    assign oDATA = {1'b0, pixel_out, pixel_out};
     assign oDATA_VALID = valid_q;
     assign oSTART = start_q;
 
