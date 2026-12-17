@@ -418,6 +418,86 @@ module tb_SDRAM_CTRL;
         $display("OK: tutte le 100 scritture e letture verificate");
 
 
+        // ========================================
+        // TEST RICHIESTA DURANTE REFRESH
+        // ========================================
+
+        $display("Test richiesta durante refresh...");
+
+        // Attende che il contatore raggiunga la soglia.
+        timeout = 0;
+
+        while (dut.rREFRESH_COUNT < 11'd1560 &&
+               timeout < 1600) begin
+            @(negedge clk);
+            timeout = timeout + 1;
+        end
+
+        if (dut.rREFRESH_COUNT < 11'd1560)
+            $fatal(1,
+                "ERRORE: timeout raggiungimento soglia refresh");
+
+        if (ready !== 1'b0)
+            $fatal(1,
+                "ERRORE: READY attivo alla soglia refresh");
+
+        refresh_before = memory.refresh_count;
+
+        // Presenta la richiesta mentre il refresh ha priorita'.
+        addr = 22'h000567;
+        data_in = 16'h6D3A;
+        byte_enable = 2'b11;
+        write_enable = 1'b1;
+        req = 1'b1;
+
+        // Verifica che il refresh venga effettivamente eseguito.
+        timeout = 0;
+
+        while (memory.refresh_count < refresh_before + 1 &&
+               timeout < 30) begin
+            @(negedge clk);
+            timeout = timeout + 1;
+        end
+
+        if (memory.refresh_count < refresh_before + 1)
+            $fatal(1,
+                "ERRORE: refresh non eseguito con richiesta pendente");
+
+        // La richiesta deve essere eseguita dopo il refresh.
+        timeout = 0;
+
+        while (done !== 1'b1 && timeout < 100) begin
+            @(negedge clk);
+            timeout = timeout + 1;
+        end
+
+        if (done !== 1'b1)
+            $fatal(1,
+                "ERRORE: richiesta persa durante il refresh");
+
+        // REQ resta alto: non deve generare una seconda scrittura.
+        repeat (20) begin
+            @(negedge clk);
+
+            if (done !== 1'b0)
+                $fatal(1,
+                    "ERRORE: DONE ripetuto dopo refresh");
+
+            if (ready !== 1'b0)
+                $fatal(1,
+                    "ERRORE: richiesta non correttamente riarmata");
+        end
+
+        @(negedge clk);
+        req = 1'b0;
+
+        // Verifica il dato scritto dopo il refresh.
+        read_word(22'h000567, 16'h6D3A);
+
+        $display("OK: richiesta conservata durante il refresh");
+        $display("OK: nessuna esecuzione duplicata");
+
+
 
         $display("----------------------------------------");
         $display(" RISULTATO: TEST SUPERATO");
