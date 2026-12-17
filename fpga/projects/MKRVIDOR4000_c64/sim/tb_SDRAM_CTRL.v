@@ -218,9 +218,9 @@ module tb_SDRAM_CTRL;
                   16'hCAFE);
 
         // Banco 3
-        write_word({2'd3, 12'h001, 8'h0AA},
+        write_word({2'd3, 12'h001, 8'hAA},
                    16'h55AA, 2'b11);
-        read_word({2'd3, 12'h001, 8'h0AA},
+        read_word({2'd3, 12'h001, 8'hAA},
                   16'h55AA);
 
         // Ritorno al banco 0, ma con una riga differente
