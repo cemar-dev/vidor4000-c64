@@ -29,6 +29,7 @@ module tb_SDRAM_CTRL;
 
     integer timeout;
     integer errors = 0;
+    integer seq_index;
 
     always #5 clk = ~clk;
 
