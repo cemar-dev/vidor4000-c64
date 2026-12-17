@@ -2,6 +2,7 @@
 # ============================================================
 # Arduino MKR Vidor 4000 - Commodore 64
 # Pin assignments
+# FPGA: Cyclone 10 LP 10CL016YU256C8G
 # ============================================================
 
 # SYSTEM
@@ -55,15 +56,46 @@ set_location_assignment PIN_D9  -to oSDRAM_RASn
 set_location_assignment PIN_B14 -to oSDRAM_CLK
 set_location_assignment PIN_B11 -to oSDRAM_WEn
 
-# SDRAM IO STANDARD
-set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to bSDRAM_DQ[*]
-set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to oSDRAM_ADDR[*]
-set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to oSDRAM_BA[*]
+# SDRAM IO STANDARD - DATA
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to bSDRAM_DQ[15]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to bSDRAM_DQ[14]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to bSDRAM_DQ[13]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to bSDRAM_DQ[12]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to bSDRAM_DQ[11]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to bSDRAM_DQ[10]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to bSDRAM_DQ[9]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to bSDRAM_DQ[8]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to bSDRAM_DQ[7]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to bSDRAM_DQ[6]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to bSDRAM_DQ[5]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to bSDRAM_DQ[4]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to bSDRAM_DQ[3]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to bSDRAM_DQ[2]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to bSDRAM_DQ[1]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to bSDRAM_DQ[0]
+
+# SDRAM IO STANDARD - ADDRESS
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to oSDRAM_ADDR[11]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to oSDRAM_ADDR[10]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to oSDRAM_ADDR[9]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to oSDRAM_ADDR[8]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to oSDRAM_ADDR[7]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to oSDRAM_ADDR[6]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to oSDRAM_ADDR[5]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to oSDRAM_ADDR[4]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to oSDRAM_ADDR[3]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to oSDRAM_ADDR[2]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to oSDRAM_ADDR[1]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to oSDRAM_ADDR[0]
+
+# SDRAM IO STANDARD - CONTROL
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to oSDRAM_BA[1]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to oSDRAM_BA[0]
 set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to oSDRAM_CASn
 set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to oSDRAM_CKE
-set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to oSDRAM_CLK
 set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to oSDRAM_CSn
-set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to oSDRAM_DQM[*]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to oSDRAM_DQM[1]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to oSDRAM_DQM[0]
 set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to oSDRAM_RASn
 set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to oSDRAM_WEn
 
