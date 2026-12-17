@@ -589,6 +589,63 @@ end
 
         $display("OK: confini memoria e banchi verificati");
 
+        // ========================================
+        // TEST CUMULATIVO: 4096 REFRESH IN 64 ms
+        // ========================================
+
+        $display("Test cumulativo 4096 refresh entro 64 ms...");
+
+        refresh_before = memory.refresh_count;
+        refresh_window_timeout = 0;
+
+        // Attende il primo refresh dopo il riferimento.
+        while (memory.refresh_count < refresh_before + 1 &&
+               refresh_window_timeout < 2500) begin
+
+            @(negedge clk);
+            refresh_window_timeout = refresh_window_timeout + 1;
+
+        end
+
+        if (memory.refresh_count < refresh_before + 1)
+            $fatal(1,
+                "ERRORE: primo refresh non rilevato");
+
+        // Memorizza il ciclo del primo refresh.
+        refresh_window_start_cycle = tb_cycle_count;
+
+        // Attende altri 4095 refresh:
+        // totale 4096 comandi AUTO REFRESH.
+        refresh_window_timeout = 0;
+
+        while (memory.refresh_count < refresh_before + 4096 &&
+               refresh_window_timeout < 6400000) begin
+
+            @(negedge clk);
+            refresh_window_timeout = refresh_window_timeout + 1;
+
+        end
+
+        refresh_window_end_cycle = tb_cycle_count;
+
+        if (memory.refresh_count < refresh_before + 4096)
+            $fatal(1,
+                "ERRORE: 4096 refresh non completati entro 64 ms");
+
+        // Controllo della durata effettiva.
+        if ((refresh_window_end_cycle -
+             refresh_window_start_cycle) > 6400000)
+            $fatal(1,
+                "ERRORE: finestra refresh superiore a 64 ms");
+
+        $display("OK: 4096 refresh completati");
+
+        $display("Durata finestra: %0d cicli",
+                 refresh_window_end_cycle -
+                 refresh_window_start_cycle);
+
+        $display("Intervallo massimo tra refresh: %0d cicli",
+                 max_refresh_gap);
 
 
         $display("----------------------------------------");
