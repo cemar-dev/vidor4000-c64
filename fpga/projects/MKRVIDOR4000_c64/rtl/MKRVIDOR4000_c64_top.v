@@ -81,6 +81,8 @@ module MKRVIDOR4000_c64_top
     inout         bWM_PIO35,
     inout         bWM_PIO36,
     input         iWM_TX,
+    input         iWM_RTS,
+    input         iWM_CTS,
     inout         oWM_RX,
     inout         oWM_RESET,
 
