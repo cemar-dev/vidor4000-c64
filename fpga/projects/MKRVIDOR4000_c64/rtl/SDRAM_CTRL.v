@@ -226,7 +226,7 @@ module SDRAM_CTRL
                 oSDRAM_BA = rADDR[21:20];
 
                 // A10 = 1: Auto-precharge
-                oSDRAM_ADDR = {1'b1, 3'b000, rADDR[7:0]};
+                oSDRAM_ADDR = {1'b0, 1'b1, 2'b00, rADDR[7:0]};
             end
 
             ST_WRITE_SETUP:
@@ -245,7 +245,7 @@ module SDRAM_CTRL
                 oSDRAM_BA = rADDR[21:20];
 
                 // A10 = 1: Auto-precharge
-                oSDRAM_ADDR = {1'b1, 3'b000, rADDR[7:0]};
+                oSDRAM_ADDR = {1'b0, 1'b1, 2'b00, rADDR[7:0]};
 
                 rDQ_OE = 1'b1;
                 oSDRAM_DQM = ~rBYTE_ENABLE;
