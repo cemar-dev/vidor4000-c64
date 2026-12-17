@@ -628,9 +628,22 @@ end
 
         refresh_window_end_cycle = tb_cycle_count;
 
-        if (memory.refresh_count < refresh_before + 4096)
+        if (memory.refresh_count < refresh_before + 4096) begin
+
+            $display("REFRESH OSSERVATI: %0d su 4096",
+                     memory.refresh_count - refresh_before);
+
+            $display("INTERVALLO MASSIMO: %0d cicli",
+                     max_refresh_gap);
+
+            $display("CICLI TRASCORSI: %0d",
+                     refresh_window_end_cycle -
+                     refresh_window_start_cycle);
+
             $fatal(1,
                 "ERRORE: 4096 refresh non completati entro 64 ms");
+
+        end
 
         // Controllo della durata effettiva.
         if ((refresh_window_end_cycle -
