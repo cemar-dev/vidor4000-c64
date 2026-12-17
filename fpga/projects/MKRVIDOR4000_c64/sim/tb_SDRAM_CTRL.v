@@ -221,9 +221,10 @@ module tb_SDRAM_CTRL;
             $display("----------------------------------------");
             $display(" RISULTATO: %0d ERRORI", errors);
             $display("----------------------------------------");
+            $fatal(1, "SIMULAZIONE FALLITA");
         end
 
-        $fatal(1, "TEST FALLITO");
+        $finish;
     end
 
 endmodule
