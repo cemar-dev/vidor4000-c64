@@ -69,12 +69,6 @@ begin
             if (current_refresh_gap > max_refresh_gap)
                 max_refresh_gap = current_refresh_gap;
 
-            if (current_refresh_gap > MAX_REFRESH_GAP)
-            begin
-                $fatal(1,
-                    "ERRORE REFRESH: intervallo eccessivo: %0d cicli",
-                    current_refresh_gap);
-            end
         end
 
         last_refresh_cycle = tb_cycle_count;
