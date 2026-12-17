@@ -1,13 +1,15 @@
 
 /*
  * Commodore 64 - Arduino MKR Vidor 4000
- * Hardware base derived from VidorBitstream template_bare
  * FPGA: Intel Cyclone 10 LP 10CL016YU256C8G
+ *
+ * Initial hardware top-level.
+ * Unused interfaces are intentionally excluded.
  */
 
 module MKRVIDOR4000_c64_top
 (
-    // System signals
+    // System
     input         iCLK,
     input         iRESETn,
     input         iSAM_INT,
@@ -25,85 +27,19 @@ module MKRVIDOR4000_c64_top
     output        oSDRAM_RASn,
     output        oSDRAM_WEn,
 
-    // SAM D21 pins
+    // SAM D21
     inout         bMKR_AREF,
     inout  [6:0]  bMKR_A,
     inout  [14:0] bMKR_D,
 
-    // Mini PCIe
-    inout         bPEX_RST,
-    inout         bPEX_PIN6,
-    inout         bPEX_PIN8,
-    inout         bPEX_PIN10,
-    input         iPEX_PIN11,
-    inout         bPEX_PIN12,
-    input         iPEX_PIN13,
-    inout         bPEX_PIN14,
-    inout         bPEX_PIN16,
-    inout         bPEX_PIN20,
-    input         iPEX_PIN23,
-    input         iPEX_PIN25,
-    inout         bPEX_PIN28,
-    inout         bPEX_PIN30,
-    input         iPEX_PIN31,
-    inout         bPEX_PIN32,
-    input         iPEX_PIN33,
-    inout         bPEX_PIN42,
-    inout         bPEX_PIN44,
-    inout         bPEX_PIN45,
-    inout         bPEX_PIN46,
-    inout         bPEX_PIN47,
-    inout         bPEX_PIN48,
-    inout         bPEX_PIN49,
-    inout         bPEX_PIN51,
-
-    // NINA interface
-    inout         bWM_PIO1,
-    inout         bWM_PIO2,
-    inout         bWM_PIO3,
-    inout         bWM_PIO4,
-    inout         bWM_PIO5,
-    inout         bWM_PIO7,
-    inout         bWM_PIO8,
-    inout         bWM_PIO16,
-    inout         bWM_PIO17,
-    inout         bWM_PIO18,
-    inout         bWM_PIO20,
-    inout         bWM_PIO21,
-    inout         bWM_PIO24,
-    inout         bWM_PIO25,
-    inout         bWM_PIO27,
-    inout         bWM_PIO28,
-    inout         bWM_PIO29,
-    inout         bWM_PIO31,
-    input         iWM_PIO32,
-    inout         bWM_PIO34,
-    inout         bWM_PIO35,
-    inout         bWM_PIO36,
-    input         iWM_TX,
-    input         iWM_RTS,
-    input         iWM_CTS,
-    inout         oWM_RX,
-    inout         oWM_RESET,
-
-    // HDMI output
+    // HDMI
     output [2:0]  oHDMI_TX,
     output        oHDMI_CLK,
     inout         bHDMI_SDA,
     inout         bHDMI_SCL,
     input         iHDMI_HPD,
 
-    // MIPI input
-    input  [1:0]  iMIPI_D,
-    input         iMIPI_CLK,
-    inout         bMIPI_SDA,
-    inout         bMIPI_SCL,
-    inout  [1:0]  bMIPI_GP,
-
-    // Panel enable
-    output        panel_en,
-
-    // QSPI Flash interface
+    // QSPI Flash
     output        oFLASH_SCK,
     output        oFLASH_CS,
     inout         oFLASH_MOSI,
@@ -113,61 +49,71 @@ module MKRVIDOR4000_c64_top
 );
 
 // ============================================================
-// CLOCK SIGNALS
+// CLOCKS
 // ============================================================
 
-wire wOSC_CLK;
-wire wCLK48;
 wire wCLK24;
 wire wCLK120;
 wire wMEM_CLK;
 wire wFLASH_CLK;
 
 // ============================================================
-// INTERNAL OSCILLATOR
-// ============================================================
-
-cyclone10lp_oscillator osc
-(
-    .clkout(wOSC_CLK),
-    .oscena(1'b1)
-);
-
-// ============================================================
-// SYSTEM PLL
+// SYSTEM PLL - ORIGINAL VIDOR 4000
 // ============================================================
 
 SYSTEM_PLL PLL_inst
 (
-    .areset(1'b0),
-    .inclk0(wCLK48),
-    .c0(wCLK24),
-    .c1(wCLK120),
-    .c2(wMEM_CLK),
-    .c3(oSDRAM_CLK),
-    .c4(wFLASH_CLK),
-    .locked()
+    .areset (1'b0),
+    .inclk0 (iCLK),
+    .c0     (wCLK24),
+    .c1     (wCLK120),
+    .c2     (wMEM_CLK),
+    .c3     (oSDRAM_CLK),
+    .c4     (wFLASH_CLK),
+    .locked ()
 );
 
-// Physical board clock: 48 MHz
-assign wCLK48 = iCLK;
-
 // ============================================================
-// PANEL ENABLE
+// SDRAM - DISABLED UNTIL CONTROLLER IMPLEMENTATION
 // ============================================================
 
-assign panel_en = 1'b0;
+assign oSDRAM_ADDR = 12'b0;
+assign oSDRAM_BA   = 2'b00;
+assign oSDRAM_CASn = 1'b1;
+assign oSDRAM_CKE  = 1'b0;
+assign oSDRAM_CSn  = 1'b1;
+assign oSDRAM_DQM  = 2'b11;
+assign oSDRAM_RASn = 1'b1;
+assign oSDRAM_WEn  = 1'b1;
+
+assign bSDRAM_DQ = 16'bz;
 
 // ============================================================
-// RESET COUNTER
+// HDMI - DISABLED UNTIL VIDEO CONTROLLER IMPLEMENTATION
 // ============================================================
 
-reg [5:0] rRESETCNT = 6'd0;
+assign oHDMI_TX  = 3'b000;
+assign oHDMI_CLK = 1'b0;
 
-always @(posedge wMEM_CLK)
-begin
-    if (!rRESETCNT[5])
-        rRESETCNT <= rRESETCNT + 1'b1;
-end
+// HDMI I2C pins remain high impedance.
+assign bHDMI_SDA = 1'bz;
+assign bHDMI_SCL = 1'bz;
+
+// ============================================================
+// FLASH - DISABLED UNTIL FLASH CONTROLLER IMPLEMENTATION
+// ============================================================
+
+assign oFLASH_SCK  = 1'b0;
+assign oFLASH_CS   = 1'b1;
+assign oFLASH_MOSI = 1'bz;
+assign oFLASH_HOLD = 1'b1;
+assign oFLASH_WP   = 1'b1;
+
+// ============================================================
+// SAM D21
+// ============================================================
+
+// No SAMD21 communication logic implemented yet.
+assign oSAM_INT = 1'b0;
 
 endmodule
