@@ -32,6 +32,14 @@ module tb_SDRAM_CTRL;
     integer seq_index;
     integer refresh_before;
 
+    // Monitor temporale AUTO REFRESH
+    integer tb_cycle_count = 0;
+    integer last_refresh_cycle = -1;
+    integer current_refresh_gap = 0;
+    integer max_refresh_gap = 0;
+
+    localparam integer MAX_REFRESH_GAP = 1562;
+
     always #5 clk = ~clk;
 
     SDRAM_CTRL dut (
