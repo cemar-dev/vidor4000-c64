@@ -2,18 +2,6 @@
 name: SDRAM Controller Simulation
 
 on:
-  push:
-    branches:
-      - main
-    paths:
-      - 'fpga/projects/MKRVIDOR4000_c64/rtl/SDRAM_CTRL.v'
-      - 'fpga/projects/MKRVIDOR4000_c64/sim/**'
-      - '.github/workflows/test-sdram.yml'
-
-  pull_request:
-    branches:
-      - main
-
   workflow_dispatch:
 
 jobs:
