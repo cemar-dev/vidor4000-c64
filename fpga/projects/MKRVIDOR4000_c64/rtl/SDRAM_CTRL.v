@@ -146,7 +146,7 @@ module SDRAM_CTRL
         oSDRAM_ADDR = 12'd0;
         oSDRAM_BA   = 2'b00;
         oSDRAM_CKE  = 1'b1;
-        oSDRAM_DQM  = 2'b00;
+        oSDRAM_DQM  = oINIT_DONE ? 2'b00 : 2'b11;
 
         rDQ_OUT = rWRITE_DATA;
         rDQ_OE  = 1'b0;
