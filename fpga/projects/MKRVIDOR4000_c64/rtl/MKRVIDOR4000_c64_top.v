@@ -1,10 +1,7 @@
 
 /*
  * Commodore 64 - Arduino MKR Vidor 4000
- *
- * Hardware base derived from the official VidorBitstream
- * MKRVIDOR4000_template_bare project.
- *
+ * Hardware base derived from VidorBitstream template_bare
  * FPGA: Intel Cyclone 10 LP 10CL016YU256C8G
  */
 
@@ -68,9 +65,13 @@ module MKRVIDOR4000_c64_top
     inout         bWM_PIO5,
     inout         bWM_PIO7,
     inout         bWM_PIO8,
+    inout         bWM_PIO16,
+    inout         bWM_PIO17,
     inout         bWM_PIO18,
     inout         bWM_PIO20,
     inout         bWM_PIO21,
+    inout         bWM_PIO24,
+    inout         bWM_PIO25,
     inout         bWM_PIO27,
     inout         bWM_PIO28,
     inout         bWM_PIO29,
@@ -97,6 +98,9 @@ module MKRVIDOR4000_c64_top
     inout         bMIPI_SCL,
     inout  [1:0]  bMIPI_GP,
 
+    // Panel enable
+    output        panel_en,
+
     // QSPI Flash interface
     output        oFLASH_SCK,
     output        oFLASH_CS,
@@ -111,7 +115,6 @@ module MKRVIDOR4000_c64_top
 // ============================================================
 
 wire wOSC_CLK;
-
 wire wCLK48;
 wire wCLK24;
 wire wCLK120;
@@ -146,6 +149,12 @@ SYSTEM_PLL PLL_inst
 
 // Physical board clock: 48 MHz
 assign wCLK48 = iCLK;
+
+// ============================================================
+// PANEL ENABLE
+// ============================================================
+
+assign panel_en = 1'b0;
 
 // ============================================================
 // RESET COUNTER
