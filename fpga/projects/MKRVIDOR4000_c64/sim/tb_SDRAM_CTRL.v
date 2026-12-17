@@ -672,6 +672,7 @@ module SDRAM_MODEL (
                 end
 
             endcase
+            end
 
         end
 
