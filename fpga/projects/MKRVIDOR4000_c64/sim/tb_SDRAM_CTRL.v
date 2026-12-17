@@ -224,9 +224,9 @@ module tb_SDRAM_CTRL;
                   16'h55AA);
 
         // Ritorno al banco 0, ma con una riga differente
-        write_word({2'd0, 12'h001, 8'h055},
+        write_word({2'd0, 12'h001, 8'h55},
                    16'h0F0F, 2'b11);
-        read_word({2'd0, 12'h001, 8'h055},
+        read_word({2'd0, 12'h001, 8'h55},
                   16'h0F0F);
 
         // Verifica refresh periodico
