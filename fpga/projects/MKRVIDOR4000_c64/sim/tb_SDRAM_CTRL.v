@@ -360,7 +360,8 @@ module tb_SDRAM_CTRL;
 
         timeout = 0;
 
-        while (memory.refresh_count < 3 && timeout < 2500) begin
+        while (memory.refresh_count < refresh_before + 1 &&
+            timeout < 2500) begin
             @(negedge clk);
             timeout = timeout + 1;
         end
