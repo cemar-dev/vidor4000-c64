@@ -394,6 +394,10 @@ module tb_SDRAM_CTRL;
 
         end
 
+        if (memory.refresh_count <= refresh_before)
+            $fatal(1,
+                "ERRORE: refresh non eseguito durante il traffico");
+
         // 100 letture e verifica di tutti i dati.
         // Il traffico prosegue anche dopo il refresh.
         for (seq_index = 0; seq_index < 100;
@@ -408,9 +412,7 @@ module tb_SDRAM_CTRL;
 
         // Deve essere stato eseguito almeno un refresh
         // periodico durante la sequenza di richieste.
-        if (memory.refresh_count <= refresh_before)
-            $fatal(1,
-                "ERRORE: refresh non eseguito durante il traffico");
+
 
         $display("OK: refresh eseguito durante il traffico");
         $display("OK: tutte le 100 scritture e letture verificate");
