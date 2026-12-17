@@ -1,0 +1,75 @@
+
+# ============================================================
+# Commodore 64 - Arduino MKR Vidor 4000
+# Quartus Prime Lite 18.1
+# FPGA: Intel Cyclone 10 LP 10CL016YU256C8G
+# ============================================================
+
+# ------------------------------------------------------------
+# DEVICE
+# ------------------------------------------------------------
+
+set_global_assignment -name FAMILY "Cyclone 10 LP"
+set_global_assignment -name DEVICE 10CL016YU256C8G
+
+# ------------------------------------------------------------
+# PROJECT SETTINGS
+# ------------------------------------------------------------
+
+set_global_assignment -name PROJECT_OUTPUT_DIRECTORY output_files
+set_global_assignment -name VERILOG_INPUT_VERSION SYSTEMVERILOG_2005
+set_global_assignment -name TIMING_ANALYZER_MULTICORNER_ANALYSIS ON
+set_global_assignment -name OPTIMIZATION_MODE "AGGRESSIVE PERFORMANCE"
+
+# ------------------------------------------------------------
+# CONFIGURATION
+# ------------------------------------------------------------
+
+set_global_assignment -name GENERATE_RBF_FILE ON
+set_global_assignment -name GENERATE_TTF_FILE ON
+set_global_assignment -name ON_CHIP_BITSTREAM_DECOMPRESSION ON
+
+# ------------------------------------------------------------
+# BOARD PIN ASSIGNMENTS
+# ------------------------------------------------------------
+
+source ../../../constraints/MKRVIDOR4000/vidor_s_pins.qsf
+
+# ------------------------------------------------------------
+# TOP LEVEL
+# ------------------------------------------------------------
+
+set_global_assignment -name TOP_LEVEL_ENTITY MKRVIDOR4000_c64_top
+
+# ------------------------------------------------------------
+# TIMING CONSTRAINTS
+# ------------------------------------------------------------
+
+set_global_assignment -name SDC_FILE ../../../constraints/MKRVIDOR4000/vidor_s.sdc
+
+# ------------------------------------------------------------
+# SYSTEM PLL
+# ------------------------------------------------------------
+
+set_global_assignment -name QIP_FILE ../../../ip/SYSTEM_PLL/rtl/SYSTEM_PLL.qip
+
+# ------------------------------------------------------------
+# C64 TOP LEVEL RTL
+# ------------------------------------------------------------
+
+set_global_assignment -name VERILOG_FILE ../rtl/MKRVIDOR4000_c64_top.v
+
+# ------------------------------------------------------------
+# PARTITION
+# ------------------------------------------------------------
+
+set_global_assignment -name PARTITION_NETLIST_TYPE SOURCE -section_id Top
+set_global_assignment -name PARTITION_FITTER_PRESERVATION_LEVEL PLACEMENT_AND_ROUTING -section_id Top
+set_global_assignment -name PARTITION_COLOR 16764057 -section_id Top
+set_instance_assignment -name PARTITION_HIERARCHY root_partition -to | -section_id Top
+
+# ------------------------------------------------------------
+# DEBUG
+# ------------------------------------------------------------
+
+set_global_assignment -name ENABLE_SIGNALTAP OFF
