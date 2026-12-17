@@ -50,10 +50,15 @@ always @(posedge clk)
 begin
     tb_cycle_count = tb_cycle_count + 1;
 
-    if (init_done &&
-        sdram_cke &&
-        !sdram_cs_n &&
-        {sdram_ras_n, sdram_cas_n, sdram_we_n} == 3'b001)
+    // A ogni reset o reinizializzazione azzera
+    // il riferimento temporale del monitor.
+    if (reset || !init_done)
+    begin
+        last_refresh_cycle = -1;
+    end
+    else if (sdram_cke &&
+             !sdram_cs_n &&
+             {sdram_ras_n, sdram_cas_n, sdram_we_n} == 3'b001)
     begin
         if (last_refresh_cycle >= 0)
         begin
