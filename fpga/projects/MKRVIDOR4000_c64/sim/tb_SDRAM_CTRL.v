@@ -397,7 +397,8 @@ module SDRAM_MODEL (
 
             end
 
-            case ({ras_n, cas_n, we_n})
+            if (cke && !cs_n) begin
+                case ({ras_n, cas_n, we_n})
 
                 // ========================================
                 // ACTIVE
