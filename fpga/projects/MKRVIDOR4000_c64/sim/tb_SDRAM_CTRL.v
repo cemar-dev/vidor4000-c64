@@ -353,6 +353,7 @@ module tb_SDRAM_CTRL;
         read_word(22'h000456, 16'h5678);
 
         $display("OK: controller operativo dopo reset");
+        refresh_before = memory.refresh_count;
 
         // Verifica refresh periodico
         $display("Attesa refresh periodico...");
