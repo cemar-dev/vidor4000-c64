@@ -465,7 +465,8 @@ module SDRAM_CTRL
                 ST_READ_CMD:
                 begin
                     // CAS latency = 2
-                    rTIMER <= 16'd1;
+                    // Campionamento FPGA un ciclo dopo la disponibilità del dato
+                    rTIMER <= 16'd2;
                     rSTATE <= ST_READ_WAIT;
                 end
 
