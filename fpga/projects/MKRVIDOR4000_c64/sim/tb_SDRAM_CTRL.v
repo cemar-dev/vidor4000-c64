@@ -372,6 +372,51 @@ module tb_SDRAM_CTRL;
         $display("OK: refresh rilevati (%0d)",
                  memory.refresh_count);
 
+
+        // ========================================
+        // TEST REFRESH DURANTE TRAFFICO CONTINUO
+        // ========================================
+
+        $display("Test refresh durante richieste continue...");
+
+        refresh_before = memory.refresh_count;
+
+        // 100 scritture consecutive, con nuove richieste
+        // appena il controller torna disponibile.
+        for (seq_index = 0; seq_index < 100;
+             seq_index = seq_index + 1) begin
+
+            write_word(
+                {2'd0, 12'h030, seq_index[7:0]},
+                16'h5A00 + seq_index,
+                2'b11
+            );
+
+        end
+
+        // 100 letture e verifica di tutti i dati.
+        // Il traffico prosegue anche dopo il refresh.
+        for (seq_index = 0; seq_index < 100;
+             seq_index = seq_index + 1) begin
+
+            read_word(
+                {2'd0, 12'h030, seq_index[7:0]},
+                16'h5A00 + seq_index
+            );
+
+        end
+
+        // Deve essere stato eseguito almeno un refresh
+        // periodico durante la sequenza di richieste.
+        if (memory.refresh_count <= refresh_before)
+            $fatal(1,
+                "ERRORE: refresh non eseguito durante il traffico");
+
+        $display("OK: refresh eseguito durante il traffico");
+        $display("OK: tutte le 100 scritture e letture verificate");
+
+
+
         $display("----------------------------------------");
         $display(" RISULTATO: TEST SUPERATO");
         $display("----------------------------------------");
