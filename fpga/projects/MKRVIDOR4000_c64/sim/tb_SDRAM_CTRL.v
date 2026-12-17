@@ -179,7 +179,7 @@ module tb_SDRAM_CTRL;
 
         if (init_done !== 1'b1) begin
             $display("ERRORE: inizializzazione non completata");
-            $finish;
+            $fatal(1, "TEST FALLITO");
         end
 
         $display("OK: inizializzazione completata");
@@ -223,7 +223,7 @@ module tb_SDRAM_CTRL;
             $display("----------------------------------------");
         end
 
-        $finish;
+        $fatal(1, "TEST FALLITO");
     end
 
 endmodule
