@@ -208,9 +208,9 @@ module tb_SDRAM_CTRL;
         read_word(22'h000123, 16'h7BC3);
 
         // Banco 1, nuova riga
-        write_word({2'd1, 12'h012, 8'h045},
+        write_word({2'd1, 12'h012, 8'h45},
                    16'h3C96, 2'b11);
-        read_word({2'd1, 12'h012, 8'h045},
+        read_word({2'd1, 12'h012, 8'h45},
                   16'h3C96);
 
         // Banco 2
