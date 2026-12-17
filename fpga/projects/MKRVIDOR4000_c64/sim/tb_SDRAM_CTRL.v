@@ -82,7 +82,7 @@ module tb_SDRAM_CTRL;
             if (ready !== 1'b1) begin
                 $display("ERRORE: timeout attesa READY");
                 errors = errors + 1;
-                $finish;
+                $fatal(1, "TEST FALLITO");
             end
         end
     endtask
