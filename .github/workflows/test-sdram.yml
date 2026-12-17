@@ -1,0 +1,46 @@
+<CodeBlock language="yaml" editable>
+name: SDRAM Controller Simulation
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'fpga/projects/MKRVIDOR4000_c64/rtl/SDRAM_CTRL.v'
+      - 'fpga/projects/MKRVIDOR4000_c64/sim/**'
+      - '.github/workflows/test-sdram.yml'
+
+pull_request:
+    branches:
+      - main
+
+  workflow_dispatch:
+
+jobs:
+  simulate:
+    name: Simulate SDRAM Controller
+    runs-on: ubuntu-latest
+
+steps:
+
+- name: Checkout repository
+uses: actions/checkout@v4
+
+- name: Install Icarus Verilog
+run: |
+sudo apt-get update
+sudo apt-get install -y iverilog
+
+- name: Compile testbench
+run: |
+mkdir -p build
+iverilog -g2012 -Wall 
+-s tb_SDRAM_CTRL 
+-o build/tb_sdram 
+fpga/projects/MKRVIDOR4000_c64/rtl/SDRAM_CTRL.v 
+fpga/projects/MKRVIDOR4000_c64/sim/tb_SDRAM_CTRL.v
+
+- name: Run SDRAM simulation
+        run: |
+          vvp build/tb_sdram
+</CodeBlock>
