@@ -366,7 +366,7 @@ module tb_SDRAM_CTRL;
             timeout = timeout + 1;
         end
 
-        if (memory.refresh_count < 3)
+        if (memory.refresh_count < refresh_before + 1)
             $fatal(1, "ERRORE: refresh periodico non rilevato");
 
         $display("OK: refresh rilevati (%0d)",
