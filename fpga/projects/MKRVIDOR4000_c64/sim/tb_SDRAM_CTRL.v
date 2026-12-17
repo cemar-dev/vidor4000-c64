@@ -142,7 +142,7 @@ module tb_SDRAM_CTRL;
             if (done !== 1'b1) begin
                 $display("ERRORE: timeout lettura");
                 errors = errors + 1;
-                $finish;
+                $fatal(1, "TEST FALLITO");
             end
 
             if (data_out !== expected) begin
