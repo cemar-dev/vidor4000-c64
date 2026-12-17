@@ -1,0 +1,10 @@
+
+# ------------------------------------------------------------
+# Commodore 64 - Arduino MKR Vidor 4000
+# Quartus Prime Lite 18.1
+# ------------------------------------------------------------
+
+QUARTUS_VERSION = "18.1"
+DATE = "10:00:00  December 17, 2026"
+
+PROJECT_REVISION = "MKRVIDOR4000_c64"
