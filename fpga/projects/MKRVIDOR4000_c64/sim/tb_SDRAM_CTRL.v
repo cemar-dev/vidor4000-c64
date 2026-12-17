@@ -230,6 +230,37 @@ module tb_SDRAM_CTRL;
         read_word({2'd0, 12'h001, 8'h55},
                   16'h0F0F);
 
+        // ========================================
+        // TEST RICHIESTE CONSECUTIVE
+        // ========================================
+
+        $display("Test richieste consecutive...");
+
+        // Otto scritture consecutive
+        for (seq_index = 0; seq_index < 8;
+             seq_index = seq_index + 1) begin
+
+            write_word(
+                {2'd0, 12'h020, seq_index[7:0]},
+                16'hA000 + seq_index,
+                2'b11
+            );
+
+        end
+
+        // Otto letture consecutive e verifica
+        for (seq_index = 0; seq_index < 8;
+             seq_index = seq_index + 1) begin
+
+            read_word(
+                {2'd0, 12'h020, seq_index[7:0]},
+                16'hA000 + seq_index
+            );
+
+        end
+
+        $display("OK: richieste consecutive completate");
+
         // Verifica refresh periodico
         $display("Attesa refresh periodico...");
 
