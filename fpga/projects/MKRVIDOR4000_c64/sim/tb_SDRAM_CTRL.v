@@ -212,9 +212,9 @@ module tb_SDRAM_CTRL;
                   16'h3C96);
 
         // Banco 2
-        write_word({2'd2, 12'hABC, 8'h0F0},
+        write_word({2'd2, 12'hABC, 8'hF0},
                    16'hCAFE, 2'b11);
-        read_word({2'd2, 12'hABC, 8'h0F0},
+        read_word({2'd2, 12'hABC, 8'hF0},
                   16'hCAFE);
 
         // Banco 3
