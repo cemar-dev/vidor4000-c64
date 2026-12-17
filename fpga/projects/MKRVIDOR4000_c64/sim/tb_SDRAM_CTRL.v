@@ -497,6 +497,56 @@ module tb_SDRAM_CTRL;
         $display("OK: richiesta conservata durante il refresh");
         $display("OK: nessuna esecuzione duplicata");
 
+        // ========================================
+        // TEST CONFINI E MAPPATURA SDRAM
+        // ========================================
+
+        $display("Test confini indirizzi SDRAM...");
+
+        // Inizio memoria
+        write_word(22'h000000, 16'hA001, 2'b11);
+
+        // Ultima colonna della prima riga
+        write_word(22'h0000FF, 16'hA002, 2'b11);
+
+        // Prima colonna della seconda riga
+        write_word(22'h000100, 16'hA003, 2'b11);
+
+        // Ultima parola del banco 0
+        write_word(22'h0FFFFF, 16'hA004, 2'b11);
+
+        // Inizio banco 1
+        write_word(22'h100000, 16'hB001, 2'b11);
+
+        // Fine banco 1
+        write_word(22'h1FFFFF, 16'hB002, 2'b11);
+
+        // Inizio banco 2
+        write_word(22'h200000, 16'hC001, 2'b11);
+
+        // Fine banco 2
+        write_word(22'h2FFFFF, 16'hC002, 2'b11);
+
+        // Inizio banco 3
+        write_word(22'h300000, 16'hD001, 2'b11);
+
+        // Ultimo indirizzo fisico della SDRAM
+        write_word(22'h3FFFFF, 16'hD002, 2'b11);
+
+        // Verifica lettura di tutti gli indirizzi
+        read_word(22'h000000, 16'hA001);
+        read_word(22'h0000FF, 16'hA002);
+        read_word(22'h000100, 16'hA003);
+        read_word(22'h0FFFFF, 16'hA004);
+        read_word(22'h100000, 16'hB001);
+        read_word(22'h1FFFFF, 16'hB002);
+        read_word(22'h200000, 16'hC001);
+        read_word(22'h2FFFFF, 16'hC002);
+        read_word(22'h300000, 16'hD001);
+        read_word(22'h3FFFFF, 16'hD002);
+
+        $display("OK: confini memoria e banchi verificati");
+
 
 
         $display("----------------------------------------");
