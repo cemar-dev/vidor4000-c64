@@ -42,6 +42,40 @@ module tb_SDRAM_CTRL;
 
     always #5 clk = ~clk;
 
+// --------------------------------------------------------
+// Monitor intervallo reale tra comandi AUTO REFRESH
+// --------------------------------------------------------
+
+always @(posedge clk)
+begin
+    tb_cycle_count = tb_cycle_count + 1;
+
+    if (init_done &&
+        sdram_cke &&
+        !sdram_cs_n &&
+        {sdram_ras_n, sdram_cas_n, sdram_we_n} == 3'b001)
+    begin
+        if (last_refresh_cycle >= 0)
+        begin
+            current_refresh_gap =
+                tb_cycle_count - last_refresh_cycle;
+
+            if (current_refresh_gap > max_refresh_gap)
+                max_refresh_gap = current_refresh_gap;
+
+            if (current_refresh_gap > MAX_REFRESH_GAP)
+            begin
+                $fatal(1,
+                    "ERRORE REFRESH: intervallo eccessivo: %0d cicli",
+                    current_refresh_gap);
+            end
+        end
+
+        last_refresh_cycle = tb_cycle_count;
+    end
+end
+
+
     SDRAM_CTRL dut (
         .iCLK(clk),
         .iRESET(reset),
