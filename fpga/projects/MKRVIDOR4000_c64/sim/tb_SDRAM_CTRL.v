@@ -469,13 +469,13 @@ end
         // Attende che il contatore raggiunga la soglia.
         timeout = 0;
 
-        while (dut.rREFRESH_COUNT < 11'd1560 &&
+        while (dut.rREFRESH_COUNT < 11'd1546 &&
                timeout < 1600) begin
             @(negedge clk);
             timeout = timeout + 1;
         end
 
-        if (dut.rREFRESH_COUNT < 11'd1560)
+        if (dut.rREFRESH_COUNT < 11'd1546)
             $fatal(1,
                 "ERRORE: timeout raggiungimento soglia refresh");
 
