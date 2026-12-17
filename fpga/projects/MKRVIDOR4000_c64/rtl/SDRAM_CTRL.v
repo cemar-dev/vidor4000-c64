@@ -2,21 +2,23 @@
 /*
  * Commodore 64 - Arduino MKR Vidor 4000
  *
- * SDRAM controller - Alliance Memory AS4C4M16SA
+ * SDRAM Controller
+ * Device: Alliance Memory AS4C4M16SA-7BCN
  * Clock: 100 MHz
- * Data bus: 16 bit
  * Capacity: 4M x 16 bit = 8 MB
  *
+ * Single word access
+ * Burst length: 1
+ * CAS latency: 2
+ * Auto-precharge after each access
+ *
  * Address mapping:
- * [21:20] = Bank
- * [19:8]  = Row
- * [7:0]   = Column
+ * [21:20] Bank
+ * [19:8]  Row
+ * [7:0]   Column
  *
- * Single-word access, burst length 1, CAS latency 2.
- *
- * IMPORTANT:
- * This is the first controller implementation.
- * It must be simulated and timing-verified before hardware use.
+ * This module requires simulation and hardware timing
+ * verification before being connected to the top-level.
  */
 
 module SDRAM_CTRL
@@ -50,74 +52,70 @@ module SDRAM_CTRL
 );
 
     // --------------------------------------------------------
-    // Timing parameters at 100 MHz (10 ns per clock)
+    // Timing: 100 MHz = 10 ns
     // Conservative cycle counts for the -7 device.
     // --------------------------------------------------------
 
-    localparam [15:0] INIT_WAIT_CYCLES = 16'd20000; // 200 us
+    localparam [15:0] INIT_WAIT = 16'd20000; // 200 us
+    localparam [15:0] T_RP      = 16'd3;
+    localparam [15:0] T_RCD     = 16'd3;
+    localparam [15:0] T_RFC     = 16'd7;
+    localparam [15:0] T_MRD     = 16'd2;
 
-    localparam [15:0] T_RP_CYCLES      = 16'd3;     // 21 ns
-    localparam [15:0] T_RCD_CYCLES     = 16'd3;     // 21 ns
-    localparam [15:0] T_RFC_CYCLES     = 16'd7;     // >= 63 ns
-    localparam [15:0] T_MRD_CYCLES     = 16'd2;
-    localparam [15:0] T_RECOVERY       = 16'd8;
-
+    // 15.6 us at 100 MHz
     localparam [10:0] REFRESH_INTERVAL = 11'd1560;
 
     // --------------------------------------------------------
     // SDRAM commands
+    // {CS#, RAS#, CAS#, WE#}
     // --------------------------------------------------------
 
-    localparam [3:0] CMD_LOAD_MODE = 4'b0000;
-    localparam [3:0] CMD_REFRESH  = 4'b0001;
-    localparam [3:0] CMD_PRECHARGE= 4'b0010;
-    localparam [3:0] CMD_ACTIVE   = 4'b0011;
-    localparam [3:0] CMD_READ     = 4'b0101;
-    localparam [3:0] CMD_WRITE    = 4'b0100;
-    localparam [3:0] CMD_NOP      = 4'b0111;
+    localparam [3:0] CMD_NOP       = 4'b0111;
+    localparam [3:0] CMD_PRECHARGE = 4'b0010;
+    localparam [3:0] CMD_REFRESH   = 4'b0001;
+    localparam [3:0] CMD_MODE      = 4'b0000;
+    localparam [3:0] CMD_ACTIVE    = 4'b0011;
+    localparam [3:0] CMD_READ      = 4'b0101;
+    localparam [3:0] CMD_WRITE     = 4'b0100;
 
     // --------------------------------------------------------
     // State machine
     // --------------------------------------------------------
 
-    localparam [3:0]
-        ST_POWER_WAIT = 4'd0,
-        ST_CKE_WAIT   = 4'd1,
-        ST_PRECHARGE  = 4'd2,
-        ST_PRE_WAIT   = 4'd3,
-        ST_EMR        = 4'd4,
-        ST_EMR_WAIT   = 4'd5,
-        ST_MRS        = 4'd6,
-        ST_MRS_WAIT   = 4'd7,
-        ST_INIT_REF1  = 4'd8,
-        ST_REF1_WAIT  = 4'd9,
-        ST_INIT_REF2  = 4'd10,
-        ST_REF2_WAIT  = 4'd11,
-        ST_IDLE       = 4'd12,
-        ST_ACTIVE     = 4'd13,
-        ST_RCD_WAIT   = 4'd14,
-        ST_ACCESS     = 4'd15;
+    localparam [4:0]
+        ST_POWER_WAIT  = 5'd0,
+        ST_PRECHARGE   = 5'd1,
+        ST_PRE_WAIT    = 5'd2,
+        ST_EMRS        = 5'd3,
+        ST_EMRS_WAIT   = 5'd4,
+        ST_MRS         = 5'd5,
+        ST_MRS_WAIT    = 5'd6,
+        ST_REFRESH1    = 5'd7,
+        ST_REFRESH1_WAIT = 5'd8,
+        ST_REFRESH2    = 5'd9,
+        ST_REFRESH2_WAIT = 5'd10,
+        ST_IDLE        = 5'd11,
+        ST_ACTIVE      = 5'd12,
+        ST_RCD_WAIT    = 5'd13,
+        ST_READ_CMD    = 5'd14,
+        ST_READ_WAIT   = 5'd15,
+        ST_WRITE_SETUP = 5'd16,
+        ST_WRITE_CMD   = 5'd17,
+        ST_RECOVER     = 5'd18,
+        ST_REFRESH_CMD = 5'd19,
+        ST_REFRESH_WAIT = 5'd20;
 
-    localparam [2:0]
-        OP_NONE     = 3'd0,
-        OP_READ     = 3'd1,
-        OP_WRITE    = 3'd2,
-        OP_READ_WAIT= 3'd3,
-        OP_WRITE_DATA=3'd4,
-        OP_RECOVER  = 3'd5,
-        OP_REFRESH  = 3'd6,
-        OP_REFRESH_WAIT=3'd7;
-
-    reg [3:0] rSTATE;
-    reg [2:0] rOP_STATE;
-
+    reg [4:0]  rSTATE;
     reg [15:0] rTIMER;
-    reg [10:0] rREFRESH_TIMER;
+
+    reg [10:0] rREFRESH_COUNT;
 
     reg [21:0] rADDR;
     reg [15:0] rWRITE_DATA;
     reg [1:0]  rBYTE_ENABLE;
     reg        rWRITE;
+
+    reg        rREQ_ARMED;
 
     reg [15:0] rDQ_OUT;
     reg        rDQ_OE;
@@ -127,26 +125,141 @@ module SDRAM_CTRL
     assign bSDRAM_DQ = rDQ_OE ? rDQ_OUT : 16'hzzzz;
     assign wDQ_IN = bSDRAM_DQ;
 
-    assign oREADY = oINIT_DONE &&
-                    (rSTATE == ST_IDLE) &&
-                    (rOP_STATE == OP_NONE);
+    assign oREADY =
+        oINIT_DONE &&
+        (rSTATE == ST_IDLE) &&
+        (rREFRESH_COUNT < REFRESH_INTERVAL) &&
+        rREQ_ARMED;
 
     // --------------------------------------------------------
-    // Command output helper
+    // SDRAM command and bus outputs
     // --------------------------------------------------------
 
-    task set_command;
-        input [3:0] command;
-        begin
-            {oSDRAM_CS_n,
-             oSDRAM_RAS_n,
-             oSDRAM_CAS_n,
-             oSDRAM_WE_n} <= command;
-        end
-    endtask
+    always @*
+    begin
+        // Default: NOP
+        {oSDRAM_CS_n,
+         oSDRAM_RAS_n,
+         oSDRAM_CAS_n,
+         oSDRAM_WE_n} = CMD_NOP;
+
+        oSDRAM_ADDR = 12'd0;
+        oSDRAM_BA   = 2'b00;
+        oSDRAM_CKE  = 1'b1;
+        oSDRAM_DQM  = 2'b00;
+
+        rDQ_OUT = rWRITE_DATA;
+        rDQ_OE  = 1'b0;
+
+        case (rSTATE)
+
+            ST_POWER_WAIT:
+            begin
+                oSDRAM_CKE = 1'b0;
+                oSDRAM_DQM = 2'b11;
+            end
+
+            ST_PRECHARGE:
+            begin
+                {oSDRAM_CS_n,
+                 oSDRAM_RAS_n,
+                 oSDRAM_CAS_n,
+                 oSDRAM_WE_n} = CMD_PRECHARGE;
+
+                // A10 = 1: Precharge All
+                oSDRAM_ADDR[10] = 1'b1;
+            end
+
+            ST_EMRS:
+            begin
+                {oSDRAM_CS_n,
+                 oSDRAM_RAS_n,
+                 oSDRAM_CAS_n,
+                 oSDRAM_WE_n} = CMD_MODE;
+
+                // Extended Mode Register
+                oSDRAM_BA = 2'b01;
+                oSDRAM_ADDR = 12'h000;
+            end
+
+            ST_MRS:
+            begin
+                {oSDRAM_CS_n,
+                 oSDRAM_RAS_n,
+                 oSDRAM_CAS_n,
+                 oSDRAM_WE_n} = CMD_MODE;
+
+                // BL=1, sequential, CL=2,
+                // single-location write burst
+                oSDRAM_BA = 2'b00;
+                oSDRAM_ADDR = 12'h220;
+            end
+
+            ST_REFRESH1,
+            ST_REFRESH2,
+            ST_REFRESH_CMD:
+            begin
+                {oSDRAM_CS_n,
+                 oSDRAM_RAS_n,
+                 oSDRAM_CAS_n,
+                 oSDRAM_WE_n} = CMD_REFRESH;
+            end
+
+            ST_ACTIVE:
+            begin
+                {oSDRAM_CS_n,
+                 oSDRAM_RAS_n,
+                 oSDRAM_CAS_n,
+                 oSDRAM_WE_n} = CMD_ACTIVE;
+
+                oSDRAM_BA   = rADDR[21:20];
+                oSDRAM_ADDR = rADDR[19:8];
+            end
+
+            ST_READ_CMD:
+            begin
+                {oSDRAM_CS_n,
+                 oSDRAM_RAS_n,
+                 oSDRAM_CAS_n,
+                 oSDRAM_WE_n} = CMD_READ;
+
+                oSDRAM_BA = rADDR[21:20];
+
+                // A10 = 1: Auto-precharge
+                oSDRAM_ADDR = {1'b1, 3'b000, rADDR[7:0]};
+            end
+
+            ST_WRITE_SETUP:
+            begin
+                rDQ_OE = 1'b1;
+                oSDRAM_DQM = ~rBYTE_ENABLE;
+            end
+
+            ST_WRITE_CMD:
+            begin
+                {oSDRAM_CS_n,
+                 oSDRAM_RAS_n,
+                 oSDRAM_CAS_n,
+                 oSDRAM_WE_n} = CMD_WRITE;
+
+                oSDRAM_BA = rADDR[21:20];
+
+                // A10 = 1: Auto-precharge
+                oSDRAM_ADDR = {1'b1, 3'b000, rADDR[7:0]};
+
+                rDQ_OE = 1'b1;
+                oSDRAM_DQM = ~rBYTE_ENABLE;
+            end
+
+            default:
+            begin
+            end
+
+        endcase
+    end
 
     // --------------------------------------------------------
-    // Main controller
+    // Sequential controller
     // --------------------------------------------------------
 
     always @(posedge iCLK)
@@ -154,80 +267,66 @@ module SDRAM_CTRL
         if (iRESET)
         begin
             rSTATE         <= ST_POWER_WAIT;
-            rOP_STATE      <= OP_NONE;
+            rTIMER         <= INIT_WAIT;
 
-            rTIMER         <= INIT_WAIT_CYCLES;
-            rREFRESH_TIMER <= 11'd0;
+            rREFRESH_COUNT <= 11'd0;
 
-            rADDR           <= 22'd0;
-            rWRITE_DATA     <= 16'd0;
-            rBYTE_ENABLE    <= 2'b11;
-            rWRITE          <= 1'b0;
+            rADDR          <= 22'd0;
+            rWRITE_DATA    <= 16'd0;
+            rBYTE_ENABLE   <= 2'b11;
+            rWRITE         <= 1'b0;
 
-            rDQ_OUT         <= 16'd0;
-            rDQ_OE          <= 1'b0;
+            rREQ_ARMED     <= 1'b1;
 
-            oDATA           <= 16'd0;
-            oDONE           <= 1'b0;
-            oINIT_DONE      <= 1'b0;
-
-            oSDRAM_ADDR     <= 12'd0;
-            oSDRAM_BA       <= 2'b00;
-            oSDRAM_CKE      <= 1'b0;
-            oSDRAM_CS_n     <= 1'b0;
-            oSDRAM_RAS_n    <= 1'b1;
-            oSDRAM_CAS_n    <= 1'b1;
-            oSDRAM_WE_n     <= 1'b1;
-            oSDRAM_DQM      <= 2'b11;
+            oDATA          <= 16'd0;
+            oDONE          <= 1'b0;
+            oINIT_DONE     <= 1'b0;
         end
         else
         begin
             oDONE <= 1'b0;
 
-            // Default command: NOP
-            set_command(CMD_NOP);
+            // ------------------------------------------------
+            // Refresh interval counter
+            // ------------------------------------------------
 
-            // Default: FPGA releases the data bus
-            rDQ_OE <= 1'b0;
+            if (oINIT_DONE &&
+                (rSTATE != ST_REFRESH_CMD) &&
+                (rSTATE != ST_REFRESH_WAIT) &&
+                (rREFRESH_COUNT < REFRESH_INTERVAL))
+            begin
+                rREFRESH_COUNT <= rREFRESH_COUNT + 1'b1;
+            end
+
+            // Rearm request input after it returns LOW
+            if (!iREQ)
+                rREQ_ARMED <= 1'b1;
 
             // ------------------------------------------------
-            // Initialization sequence
+            // State machine
             // ------------------------------------------------
 
             case (rSTATE)
 
+                // --------------------------------------------
+                // Power-up wait: 200 us
+                // --------------------------------------------
+
                 ST_POWER_WAIT:
                 begin
-                    oSDRAM_CKE <= 1'b0;
-                    oSDRAM_DQM <= 2'b11;
-
                     if (rTIMER != 0)
                         rTIMER <= rTIMER - 1'b1;
                     else
-                    begin
-                        oSDRAM_CKE <= 1'b1;
-                        rTIMER <= 16'd2;
-                        rSTATE <= ST_CKE_WAIT;
-                    end
-                end
-
-                ST_CKE_WAIT:
-                begin
-                    if (rTIMER != 0)
-                        rTIMER <= rTIMER - 1'b1;
-                    else
-                    begin
                         rSTATE <= ST_PRECHARGE;
-                    end
                 end
+
+                // --------------------------------------------
+                // Precharge all banks
+                // --------------------------------------------
 
                 ST_PRECHARGE:
                 begin
-                    set_command(CMD_PRECHARGE);
-                    oSDRAM_ADDR <= 12'b000001000000;
-                    oSDRAM_BA <= 2'b00;
-
-                    rTIMER <= T_RP_CYCLES;
+                    rTIMER <= T_RP;
                     rSTATE <= ST_PRE_WAIT;
                 end
 
@@ -236,22 +335,23 @@ module SDRAM_CTRL
                     if (rTIMER != 0)
                         rTIMER <= rTIMER - 1'b1;
                     else
-                        rSTATE <= ST_EMR;
+                    begin
+                        rTIMER <= T_MRD;
+                        rSTATE <= ST_EMRS;
+                    end
                 end
 
-                // Extended Mode Register:
-                // BA=01, full drive strength.
-                ST_EMR:
+                // --------------------------------------------
+                // Extended Mode Register
+                // --------------------------------------------
+
+                ST_EMRS:
                 begin
-                    set_command(CMD_LOAD_MODE);
-                    oSDRAM_BA <= 2'b01;
-                    oSDRAM_ADDR <= 12'b0;
-
-                    rTIMER <= T_MRD_CYCLES;
-                    rSTATE <= ST_EMR_WAIT;
+                    rTIMER <= T_MRD;
+                    rSTATE <= ST_EMRS_WAIT;
                 end
 
-                ST_EMR_WAIT:
+                ST_EMRS_WAIT:
                 begin
                     if (rTIMER != 0)
                         rTIMER <= rTIMER - 1'b1;
@@ -259,18 +359,13 @@ module SDRAM_CTRL
                         rSTATE <= ST_MRS;
                 end
 
-                // Mode Register:
-                // Burst length 1
-                // Sequential burst
-                // CAS latency 2
-                // Write burst single
+                // --------------------------------------------
+                // Mode Register
+                // --------------------------------------------
+
                 ST_MRS:
                 begin
-                    set_command(CMD_LOAD_MODE);
-                    oSDRAM_BA <= 2'b00;
-                    oSDRAM_ADDR <= 12'h220;
-
-                    rTIMER <= T_MRD_CYCLES;
+                    rTIMER <= T_MRD;
                     rSTATE <= ST_MRS_WAIT;
                 end
 
@@ -279,185 +374,169 @@ module SDRAM_CTRL
                     if (rTIMER != 0)
                         rTIMER <= rTIMER - 1'b1;
                     else
-                        rSTATE <= ST_INIT_REF1;
+                        rSTATE <= ST_REFRESH1;
                 end
 
-                ST_INIT_REF1:
+                // --------------------------------------------
+                // Two initialization refresh cycles
+                // --------------------------------------------
+
+                ST_REFRESH1:
                 begin
-                    set_command(CMD_REFRESH);
-                    rTIMER <= T_RFC_CYCLES;
-                    rSTATE <= ST_REF1_WAIT;
+                    rTIMER <= T_RFC;
+                    rSTATE <= ST_REFRESH1_WAIT;
                 end
 
-                ST_REF1_WAIT:
+                ST_REFRESH1_WAIT:
                 begin
                     if (rTIMER != 0)
                         rTIMER <= rTIMER - 1'b1;
                     else
-                        rSTATE <= ST_INIT_REF2;
+                        rSTATE <= ST_REFRESH2;
                 end
 
-                ST_INIT_REF2:
+                ST_REFRESH2:
                 begin
-                    set_command(CMD_REFRESH);
-                    rTIMER <= T_RFC_CYCLES;
-                    rSTATE <= ST_REF2_WAIT;
+                    rTIMER <= T_RFC;
+                    rSTATE <= ST_REFRESH2_WAIT;
                 end
 
-                ST_REF2_WAIT:
+                ST_REFRESH2_WAIT:
                 begin
                     if (rTIMER != 0)
                         rTIMER <= rTIMER - 1'b1;
                     else
                     begin
-                        oSDRAM_DQM <= 2'b00;
                         oINIT_DONE <= 1'b1;
-                        rREFRESH_TIMER <= 11'd0;
+                        rREFRESH_COUNT <= 11'd0;
                         rSTATE <= ST_IDLE;
                     end
                 end
 
-                // ------------------------------------------------
-                // Normal operation
-                // ------------------------------------------------
+                // --------------------------------------------
+                // Idle and request acceptance
+                // --------------------------------------------
 
                 ST_IDLE:
                 begin
-                    if (rREFRESH_TIMER < REFRESH_INTERVAL)
-                        rREFRESH_TIMER <= rREFRESH_TIMER + 1'b1;
-
-                    if (rREFRESH_TIMER >= REFRESH_INTERVAL)
+                    if (rREFRESH_COUNT >= REFRESH_INTERVAL)
                     begin
-                        set_command(CMD_REFRESH);
-                        rTIMER <= T_RFC_CYCLES;
-                        rOP_STATE <= OP_REFRESH_WAIT;
+                        rSTATE <= ST_REFRESH_CMD;
                     end
-                    else if (iREQ)
+                    else if (iREQ && rREQ_ARMED)
                     begin
                         rADDR        <= iADDR;
                         rWRITE_DATA  <= iDATA;
                         rBYTE_ENABLE <= iBYTE_ENABLE;
                         rWRITE       <= iWRITE;
 
+                        rREQ_ARMED <= 1'b0;
                         rSTATE <= ST_ACTIVE;
                     end
                 end
 
+                // --------------------------------------------
+                // Activate row
+                // --------------------------------------------
+
                 ST_ACTIVE:
                 begin
-                    set_command(CMD_ACTIVE);
-
-                    oSDRAM_BA <= rADDR[21:20];
-                    oSDRAM_ADDR <= rADDR[19:8];
-
-                    rTIMER <= T_RCD_CYCLES;
+                    rTIMER <= T_RCD;
                     rSTATE <= ST_RCD_WAIT;
                 end
 
                 ST_RCD_WAIT:
                 begin
-                    if (rTIMER != 0)
+                    if (rTIMER > 1)
                         rTIMER <= rTIMER - 1'b1;
                     else
-                        rSTATE <= ST_ACCESS;
-                end
-
-                ST_ACCESS:
-                begin
-                    if (rWRITE)
                     begin
-                        set_command(CMD_WRITE);
-
-                        oSDRAM_BA <= rADDR[21:20];
-                        oSDRAM_ADDR <= {1'b1, 1'b0, 2'b00,
-                                        rADDR[7:0]};
-
-                        rOP_STATE <= OP_WRITE_DATA;
+                        if (rWRITE)
+                            rSTATE <= ST_WRITE_SETUP;
+                        else
+                            rSTATE <= ST_READ_CMD;
                     end
-                    else
-                    begin
-                        set_command(CMD_READ);
-
-                        oSDRAM_BA <= rADDR[21:20];
-                        oSDRAM_ADDR <= {1'b1, 1'b0, 2'b00,
-                                        rADDR[7:0]};
-
-                        rTIMER <= 16'd2;
-                        rOP_STATE <= OP_READ_WAIT;
-                    end
-
-                    rSTATE <= ST_IDLE;
                 end
 
-                default:
+                // --------------------------------------------
+                // Read
+                // --------------------------------------------
+
+                ST_READ_CMD:
                 begin
-                    rSTATE <= ST_POWER_WAIT;
-                    oINIT_DONE <= 1'b0;
+                    // CAS latency = 2
+                    rTIMER <= 16'd1;
+                    rSTATE <= ST_READ_WAIT;
                 end
 
-            endcase
-
-            // ------------------------------------------------
-            // Access operation sequencer
-            // ------------------------------------------------
-
-            case (rOP_STATE)
-
-                OP_NONE:
-                begin
-                end
-
-                OP_READ_WAIT:
+                ST_READ_WAIT:
                 begin
                     if (rTIMER != 0)
                         rTIMER <= rTIMER - 1'b1;
                     else
                     begin
                         oDATA <= wDQ_IN;
-                        oDONE <= 1'b1;
-
-                        rTIMER <= T_RECOVERY;
-                        rOP_STATE <= OP_RECOVER;
+                        rTIMER <= 16'd6;
+                        rSTATE <= ST_RECOVER;
                     end
                 end
 
-                OP_WRITE_DATA:
+                // --------------------------------------------
+                // Write
+                // Data is driven one full cycle before
+                // the WRITE command is sampled.
+                // --------------------------------------------
+
+                ST_WRITE_SETUP:
                 begin
-                    rDQ_OUT <= rWRITE_DATA;
-                    rDQ_OE <= 1'b1;
-
-                    oSDRAM_DQM <= ~rBYTE_ENABLE;
-
-                    rTIMER <= T_RECOVERY;
-                    rOP_STATE <= OP_RECOVER;
+                    rSTATE <= ST_WRITE_CMD;
                 end
 
-                OP_RECOVER:
+                ST_WRITE_CMD:
                 begin
-                    if (rTIMER != 0)
-                        rTIMER <= rTIMER - 1'b1;
-                    else
-                    begin
-                        oSDRAM_DQM <= 2'b00;
-                        oDONE <= 1'b1;
-                        rOP_STATE <= OP_NONE;
-                    end
+                    rTIMER <= 16'd8;
+                    rSTATE <= ST_RECOVER;
                 end
 
-                OP_REFRESH_WAIT:
+                // --------------------------------------------
+                // Wait for auto-precharge and recovery
+                // --------------------------------------------
+
+                ST_RECOVER:
                 begin
                     if (rTIMER != 0)
                         rTIMER <= rTIMER - 1'b1;
                     else
                     begin
-                        rREFRESH_TIMER <= 11'd0;
-                        rOP_STATE <= OP_NONE;
+                        oDONE <= 1'b1;
+                        rSTATE <= ST_IDLE;
                     end
+                end
+
+                // --------------------------------------------
+                // Periodic auto-refresh
+                // --------------------------------------------
+
+                ST_REFRESH_CMD:
+                begin
+                    rTIMER <= T_RFC;
+                    rREFRESH_COUNT <= 11'd0;
+                    rSTATE <= ST_REFRESH_WAIT;
+                end
+
+                ST_REFRESH_WAIT:
+                begin
+                    if (rTIMER != 0)
+                        rTIMER <= rTIMER - 1'b1;
+                    else
+                        rSTATE <= ST_IDLE;
                 end
 
                 default:
                 begin
-                    rOP_STATE <= OP_NONE;
+                    rSTATE <= ST_POWER_WAIT;
+                    rTIMER <= INIT_WAIT;
+                    oINIT_DONE <= 1'b0;
                 end
 
             endcase
