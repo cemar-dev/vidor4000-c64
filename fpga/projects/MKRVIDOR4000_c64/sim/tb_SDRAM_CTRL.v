@@ -324,7 +324,7 @@ module tb_SDRAM_CTRL;
         req = 1'b1;
 
         // Attende che venga raggiunto lo stato ACTIVE
-        wait (dut.rSTATE == 5'd12);
+        wait (memory.bank_active[0] == 1'b1);
 
         // Reset prima del completamento della scrittura
         @(negedge clk);
