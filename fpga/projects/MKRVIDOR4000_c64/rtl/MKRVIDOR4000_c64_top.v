@@ -4,7 +4,6 @@
  * FPGA: Intel Cyclone 10 LP 10CL016YU256C8G
  *
  * Initial hardware top-level.
- * Unused interfaces are intentionally excluded.
  */
 
 module MKRVIDOR4000_c64_top
@@ -56,6 +55,7 @@ wire wCLK24;
 wire wCLK120;
 wire wMEM_CLK;
 wire wFLASH_CLK;
+wire wPLL_LOCKED;
 
 // ============================================================
 // SYSTEM PLL - ORIGINAL VIDOR 4000
@@ -70,8 +70,25 @@ SYSTEM_PLL PLL_inst
     .c2     (wMEM_CLK),
     .c3     (oSDRAM_CLK),
     .c4     (wFLASH_CLK),
-    .locked ()
+    .locked (wPLL_LOCKED)
 );
+
+// ============================================================
+// SYSTEM RESET
+// Asynchronous assertion, synchronous release
+// ============================================================
+
+reg [3:0] rRESET_PIPE;
+
+always @(posedge wMEM_CLK or negedge iRESETn or negedge wPLL_LOCKED)
+begin
+    if (!iRESETn || !wPLL_LOCKED)
+        rRESET_PIPE <= 4'b1111;
+    else
+        rRESET_PIPE <= {rRESET_PIPE[2:0], 1'b0};
+end
+
+wire wSYSTEM_RESET = rRESET_PIPE[3];
 
 // ============================================================
 // SDRAM - DISABLED UNTIL CONTROLLER IMPLEMENTATION
@@ -95,7 +112,6 @@ assign bSDRAM_DQ = 16'bz;
 assign oHDMI_TX  = 3'b000;
 assign oHDMI_CLK = 1'b0;
 
-// HDMI I2C pins remain high impedance.
 assign bHDMI_SDA = 1'bz;
 assign bHDMI_SCL = 1'bz;
 
@@ -113,7 +129,6 @@ assign oFLASH_WP   = 1'b1;
 // SAM D21
 // ============================================================
 
-// No SAMD21 communication logic implemented yet.
 assign oSAM_INT = 1'b0;
 
 endmodule
