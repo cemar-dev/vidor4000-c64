@@ -306,6 +306,52 @@ module tb_SDRAM_CTRL;
 
         $display("OK: richiesta eseguita una sola volta");
 
+        // ========================================
+        // TEST RESET DURANTE UN'OPERAZIONE
+        // ========================================
+
+        $display("Test reset durante operazione...");
+
+        wait_ready();
+
+        // Avvia una scrittura
+        @(negedge clk);
+        addr = 22'h000456;
+        data_in = 16'h1234;
+        byte_enable = 2'b11;
+        write_enable = 1'b1;
+        req = 1'b1;
+
+        // Attende che venga raggiunto lo stato ACTIVE
+        wait (dut.rSTATE == 5'd12);
+
+        // Reset prima del completamento della scrittura
+        @(negedge clk);
+        reset = 1'b1;
+        req = 1'b0;
+
+        repeat (3) @(negedge clk);
+
+        reset = 1'b0;
+
+        // Attende la nuova inizializzazione
+        timeout = 0;
+
+        while (init_done !== 1'b1 && timeout < 22000) begin
+            @(negedge clk);
+            timeout = timeout + 1;
+        end
+
+        if (init_done !== 1'b1)
+            $fatal(1, "ERRORE: reinizializzazione dopo reset fallita");
+
+        $display("OK: SDRAM reinizializzata dopo reset");
+
+        // Verifica che il controller sia nuovamente operativo
+        write_word(22'h000456, 16'h5678, 2'b11);
+        read_word(22'h000456, 16'h5678);
+
+        $display("OK: controller operativo dopo reset");
 
         // Verifica refresh periodico
         $display("Attesa refresh periodico...");
