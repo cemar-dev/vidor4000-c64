@@ -37,8 +37,9 @@ module tb_SDRAM_CTRL;
     integer last_refresh_cycle = -1;
     integer current_refresh_gap = 0;
     integer max_refresh_gap = 0;
-
-    localparam integer MAX_REFRESH_GAP = 1562;
+    integer refresh_window_start_cycle;
+    integer refresh_window_end_cycle;
+    integer refresh_window_timeout;
 
     always #5 clk = ~clk;
 
