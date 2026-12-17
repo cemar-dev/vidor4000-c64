@@ -63,7 +63,7 @@ module SDRAM_CTRL
     localparam [15:0] T_MRD     = 16'd2;
 
     // 15.6 us at 100 MHz
-    localparam [10:0] REFRESH_INTERVAL = 11'd1560;
+    localparam [10:0] REFRESH_INTERVAL = 11'd1546;
 
     // --------------------------------------------------------
     // SDRAM commands
