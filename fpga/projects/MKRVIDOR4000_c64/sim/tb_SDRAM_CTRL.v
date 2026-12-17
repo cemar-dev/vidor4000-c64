@@ -261,6 +261,52 @@ module tb_SDRAM_CTRL;
 
         $display("OK: richieste consecutive completate");
 
+        // ========================================
+        // TEST RICHIESTA MANTENUTA ALTA
+        // ========================================
+
+        $display("Test richiesta mantenuta alta...");
+
+        wait_ready();
+
+        @(negedge clk);
+        addr = 22'h000321;
+        data_in = 16'hBEEF;
+        byte_enable = 2'b11;
+        write_enable = 1'b1;
+        req = 1'b1;
+
+        timeout = 0;
+
+        while (done !== 1'b1 && timeout < 100) begin
+            @(negedge clk);
+            timeout = timeout + 1;
+        end
+
+        if (done !== 1'b1)
+            $fatal(1, "ERRORE: timeout richiesta mantenuta alta");
+
+        // Mantiene REQ alto per altri 20 cicli
+        repeat (20) begin
+            @(negedge clk);
+
+            if (done !== 1'b0)
+                $fatal(1, "ERRORE: DONE ripetuto con REQ alto");
+
+            if (ready !== 1'b0)
+                $fatal(1, "ERRORE: READY alto con REQ non riarmata");
+        end
+
+        // Riarmo della richiesta
+        @(negedge clk);
+        req = 1'b0;
+
+        // Verifica che il controller accetti una nuova operazione
+        read_word(22'h000321, 16'hBEEF);
+
+        $display("OK: richiesta eseguita una sola volta");
+
+
         // Verifica refresh periodico
         $display("Attesa refresh periodico...");
 
