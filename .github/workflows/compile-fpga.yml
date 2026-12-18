@@ -1,5 +1,5 @@
 
-name: Compila FPGA Vidor 4000
+name: Compila FPGA Vidor 4000 C64
 
 on:
   workflow_dispatch:
@@ -21,33 +21,70 @@ jobs:
             libc6:i386 libncurses5:i386 libstdc++6:i386 \
             libxft2:i386 libxext6:i386 libxtst6:i386 libxi6:i386
 
-      - name: Scarica Quartus 18.1
+      - name: Scarica Quartus 18.1 dal repository privato
+        env:
+          BUILD_TOOLS_TOKEN: ${{ secrets.BUILD_TOOLS_TOKEN }}
         run: |
+          set -euo pipefail
+
+          if [ -z "${BUILD_TOOLS_TOKEN:-}" ]; then
+            echo "::error::Secret BUILD_TOOLS_TOKEN mancante"
+            exit 1
+          fi
+
           mkdir -p /tmp/quartus_dl
           cd /tmp/quartus_dl
 
-          BASE_URL="https://github.com/${{ github.repository }}/releases/download/quartus-18.1"
+          download_asset() {
+            local asset_id="$1"
+            local filename="$2"
+            local expected_sha="$3"
 
-          for PART in 001 002 003 004; do
-            curl -fL "$BASE_URL/Quartus-lite-18.1.0.625-linux.7z.$PART" \
-              -o "Quartus-lite-18.1.0.625-linux.7z.$PART"
-          done
+            echo "Download $filename"
+
+            curl --fail --location --retry 3 \
+              -H "Accept: application/octet-stream" \
+              -H "Authorization: Bearer ${BUILD_TOOLS_TOKEN}" \
+              "https://api.github.com/repos/cemar-dev/build-tools/releases/assets/${asset_id}" \
+              -o "$filename"
+
+            echo "${expected_sha}  ${filename}" | sha256sum --check -
+          }
+
+          download_asset 900132835 \
+            "Quartus-lite-18.1.0.625-linux.7z.001" \
+            "6dd3d4a61dbf336fafb17b8db180eefa3ffa0b5f922c73f83493ec8ce36a623a"
+
+          download_asset 900143127 \
+            "Quartus-lite-18.1.0.625-linux.7z.002" \
+            "380f6759fa6dacc16dbbef98cd51717075f8107d56010f5178c9074ea5dca15c"
+
+          download_asset 900147446 \
+            "Quartus-lite-18.1.0.625-linux.7z.003" \
+            "d18807eedf81fbccabb2a83ebfbde6c800a884d2da1a6f3985e98eff7ef56ad6"
+
+          download_asset 900151348 \
+            "Quartus-lite-18.1.0.625-linux.7z.004" \
+            "1aba115419ee339453e48209a8adc37d875185aae05f66d7eda9148213877b6f"
+
+          echo "Tutti e quattro gli archivi verificati."
 
           7z x Quartus-lite-18.1.0.625-linux.7z.001
 
-          TAR_FILE=$(find /tmp/quartus_dl -type f -name "*.tar" | head -n 1)
+          TAR_FILE=$(find /tmp/quartus_dl -type f -name "*.tar" -print -quit)
 
           if [ -z "$TAR_FILE" ]; then
-            echo "Archivio TAR non trovato"
+            echo "::error::Archivio TAR non trovato"
             exit 1
           fi
 
           tar -xf "$TAR_FILE" -C /tmp/quartus_dl
 
-          INSTALLER=$(find /tmp/quartus_dl -type f -name "QuartusLiteSetup*.run" | head -n 1)
+          INSTALLER=$(find /tmp/quartus_dl -type f \
+            -name "QuartusLiteSetup*.run" -print -quit)
 
           if [ -z "$INSTALLER" ]; then
-            echo "Installer Quartus non trovato"
+            echo "::error::Installer Quartus non trovato"
             exit 1
           fi
 
@@ -64,23 +101,21 @@ jobs:
           export PATH="$HOME/intelFPGA_lite/18.1/quartus/bin:$PATH"
           quartus_sh --version
 
-      - name: Compila progetto FPGA
+      - name: Compila progetto C64
         run: |
           export PATH="$HOME/intelFPGA_lite/18.1/quartus/bin:$PATH"
-
-          cd fpga/project
-
-          quartus_sh --flow compile vidor_gbc
+          cd fpga/projects/MKRVIDOR4000_c64/project
+          quartus_sh --flow compile MKRVIDOR4000_c64
 
       - name: Salva risultati compilazione
         if: always()
         uses: actions/upload-artifact@v5
         with:
-          name: vidor4000-gbc-build
+          name: vidor4000-c64-build
           path: |
-            fpga/project/output_files/*.sof
-            fpga/project/output_files/*.rbf
-            fpga/project/output_files/*.map.rpt
-            fpga/project/output_files/*.fit.rpt
-            fpga/project/output_files/*.sta.rpt
+            fpga/projects/MKRVIDOR4000_c64/project/output_files/*.sof
+            fpga/projects/MKRVIDOR4000_c64/project/output_files/*.rbf
+            fpga/projects/MKRVIDOR4000_c64/project/output_files/*.map.rpt
+            fpga/projects/MKRVIDOR4000_c64/project/output_files/*.fit.rpt
+            fpga/projects/MKRVIDOR4000_c64/project/output_files/*.sta.rpt
           if-no-files-found: warn
