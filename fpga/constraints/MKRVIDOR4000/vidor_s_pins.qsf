@@ -120,6 +120,8 @@ set_location_assignment PIN_G2  -to bMKR_A[6]
 set_instance_assignment -name IO_STANDARD "3.3-V LVCMOS" -to bMKR_A[1]
 set_instance_assignment -name IO_STANDARD "3.3-V LVCMOS" -to bMKR_A[2]
 set_instance_assignment -name IO_STANDARD "3.3-V LVCMOS" -to bMKR_A[4]
+set_instance_assignment -name IO_STANDARD "3.3-V LVCMOS" -to bMKR_D[13]
+set_instance_assignment -name IO_STANDARD "3.3-V LVCMOS" -to bMKR_D[14]
 
 set_location_assignment PIN_G1  -to bMKR_D[0]
 set_location_assignment PIN_N3  -to bMKR_D[1]
