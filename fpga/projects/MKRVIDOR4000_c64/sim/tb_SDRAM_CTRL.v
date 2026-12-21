@@ -107,7 +107,7 @@ end
     );
 
     SDRAM_MODEL memory (
-        .clk(clk),
+        .clk(sdram_clk),
         .cke(sdram_cke),
         .cs_n(sdram_cs_n),
         .ras_n(sdram_ras_n),
