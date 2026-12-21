@@ -93,6 +93,7 @@ set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to oSDRAM_BA[1]
 set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to oSDRAM_BA[0]
 set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to oSDRAM_CASn
 set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to oSDRAM_CKE
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to oSDRAM_CLK
 set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to oSDRAM_CSn
 set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to oSDRAM_DQM[1]
 set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to oSDRAM_DQM[0]
@@ -114,6 +115,11 @@ set_location_assignment PIN_D1  -to bMKR_A[3]
 set_location_assignment PIN_D3  -to bMKR_A[4]
 set_location_assignment PIN_F3  -to bMKR_A[5]
 set_location_assignment PIN_G2  -to bMKR_A[6]
+
+# SAM D21 IO STANDARD
+set_instance_assignment -name IO_STANDARD "3.3-V LVCMOS" -to bMKR_A[1]
+set_instance_assignment -name IO_STANDARD "3.3-V LVCMOS" -to bMKR_A[2]
+set_instance_assignment -name IO_STANDARD "3.3-V LVCMOS" -to bMKR_A[4]
 
 set_location_assignment PIN_G1  -to bMKR_D[0]
 set_location_assignment PIN_N3  -to bMKR_D[1]
