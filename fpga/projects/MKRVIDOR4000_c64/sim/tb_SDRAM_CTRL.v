@@ -6,6 +6,13 @@ module tb_SDRAM_CTRL;
     reg clk = 0;
     reg reset = 1;
 
+    reg sdram_clk = 0;
+
+    initial begin
+        #10;
+        forever #5 sdram_clk = ~sdram_clk;
+    end
+
     reg req = 0;
     reg write_enable = 0;
     reg [21:0] addr = 0;
