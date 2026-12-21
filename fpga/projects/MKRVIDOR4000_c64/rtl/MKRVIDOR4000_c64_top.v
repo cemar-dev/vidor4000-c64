@@ -91,19 +91,44 @@ end
 wire wSYSTEM_RESET = rRESET_PIPE[3];
 
 // ============================================================
-// SDRAM - DISABLED UNTIL CONTROLLER IMPLEMENTATION
+// SDRAM CONTROLLER
 // ============================================================
 
-assign oSDRAM_ADDR = 12'b0;
-assign oSDRAM_BA   = 2'b00;
-assign oSDRAM_CASn = 1'b1;
-assign oSDRAM_CKE  = 1'b0;
-assign oSDRAM_CSn  = 1'b1;
-assign oSDRAM_DQM  = 2'b11;
-assign oSDRAM_RASn = 1'b1;
-assign oSDRAM_WEn  = 1'b1;
+wire [15:0] wSDRAM_DATA_OUT;
+wire        wSDRAM_DONE;
+wire        wSDRAM_READY;
+wire        wSDRAM_INIT_DONE;
 
-assign bSDRAM_DQ = 16'bz;
+SDRAM_CTRL SDRAM_inst
+(
+    // Clock e reset
+    .iCLK         (wMEM_CLK),
+    .iRESET       (wSYSTEM_RESET),
+
+    // Interfaccia utente temporaneamente inattiva
+    .iREQ         (1'b0),
+    .iWRITE       (1'b0),
+    .iADDR        (22'd0),
+    .iDATA        (16'd0),
+    .iBYTE_ENABLE (2'b11),
+
+    // Segnali di stato
+    .oDATA        (wSDRAM_DATA_OUT),
+    .oDONE        (wSDRAM_DONE),
+    .oREADY       (wSDRAM_READY),
+    .oINIT_DONE   (wSDRAM_INIT_DONE),
+
+    // Collegamento fisico SDRAM
+    .oSDRAM_ADDR  (oSDRAM_ADDR),
+    .oSDRAM_BA    (oSDRAM_BA),
+    .oSDRAM_CKE   (oSDRAM_CKE),
+    .oSDRAM_CS_n  (oSDRAM_CSn),
+    .oSDRAM_RAS_n (oSDRAM_RASn),
+    .oSDRAM_CAS_n (oSDRAM_CASn),
+    .oSDRAM_WE_n  (oSDRAM_WEn),
+    .oSDRAM_DQM   (oSDRAM_DQM),
+    .bSDRAM_DQ    (bSDRAM_DQ)
+);
 
 // ============================================================
 // HDMI - DISABLED UNTIL VIDEO CONTROLLER IMPLEMENTATION
