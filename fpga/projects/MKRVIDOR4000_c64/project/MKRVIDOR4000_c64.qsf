@@ -59,6 +59,7 @@ set_global_assignment -name QIP_FILE ../../../ip/SYSTEM_PLL/rtl/SYSTEM_PLL.qip
 # ------------------------------------------------------------
 
 set_global_assignment -name VERILOG_FILE ../rtl/MKRVIDOR4000_c64_top.v
+set_global_assignment -name VERILOG_FILE ../rtl/SDRAM_CTRL.v
 
 # ------------------------------------------------------------
 # PARTITION
