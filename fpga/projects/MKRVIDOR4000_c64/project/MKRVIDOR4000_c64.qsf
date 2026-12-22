@@ -62,9 +62,6 @@ set_global_assignment -name VERILOG_FILE ../rtl/MKRVIDOR4000_c64_top.v
 set_global_assignment -name VERILOG_FILE ../rtl/SDRAM_CTRL.v
 set_global_assignment -name VERILOG_FILE ../rtl/SDRAM_SELFTEST.v
 
-set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to bMKR_D[0]
-set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to bMKR_D[1]
-set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to bMKR_D[2]
 
 # ------------------------------------------------------------
 # PARTITION
