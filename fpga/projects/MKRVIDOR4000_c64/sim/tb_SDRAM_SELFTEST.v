@@ -21,17 +21,19 @@ module tb_SDRAM_SELFTEST;
     wire cke, cs_n, ras_n, cas_n, we_n;
 
     wire [31:0] errors;
-    wire [15:0] bad_bits, err_exp, err_got;
+    wire [15:0] bad_bits, err_exp, err_got, err_again;
+    wire [31:0] first_errors;
     wire [21:0] err_addr;
     wire tx;
 
     SDRAM_REPORT #(.CLKS_PER_BIT(4)) report_i (
         .iCLK(clk), .iRESET(reset), .iTOGGLE(toggle), .iERRORS(errors),
         .iBAD_BITS(bad_bits), .iERR_ADDR(err_addr), .iERR_EXP(err_exp),
-        .iERR_GOT(err_got), .oTX(tx));
+        .iERR_GOT(err_got), .iERR_AGAIN(err_again),
+        .iFIRST_ERRORS(first_errors), .oTX(tx));
 
     // ricevitore seriale: 4 clock per bit
-    reg [8*42-1:0] line = 0;
+    reg [8*60-1:0] line = 0;
     reg [7:0] rx;
     integer i;
 
@@ -42,7 +44,7 @@ module tb_SDRAM_SELFTEST;
             rx[i] = tx;
             repeat (4) @(posedge clk);
         end
-        line = {line[8*41-1:0], rx};
+        line = {line[8*59-1:0], rx};
     end
 
     SDRAM_SELFTEST #(.ADDR_BITS(10)) test_i (
@@ -50,7 +52,8 @@ module tb_SDRAM_SELFTEST;
         .oADDR(addr), .oDATA(data_in), .iDATA(data_out), .iREADY(ready),
         .iDONE(done), .oTOGGLE(toggle), .oPASS(pass), .oFAIL(fail),
         .oERRORS(errors), .oBAD_BITS(bad_bits), .oERR_ADDR(err_addr),
-        .oERR_EXP(err_exp), .oERR_GOT(err_got));
+        .oERR_EXP(err_exp), .oERR_GOT(err_got),
+        .oERR_AGAIN(err_again), .oFIRST_ERRORS(first_errors));
 
     SDRAM_CTRL ctrl_i (
         .iCLK(clk), .iRESET(reset), .iREQ(req), .iWRITE(write_enable),
@@ -75,15 +78,19 @@ module tb_SDRAM_SELFTEST;
         // guasto: si altera una cella dopo la scrittura
         @(negedge write_enable);
         mem_i.mem[22'h000155] = mem_i.mem[22'h000155] ^ 16'h0010;
+        // guasto transitorio: ripristinato prima della rilettura
+        @(posedge fail);
+        mem_i.mem[22'h000155] = mem_i.mem[22'h000155] ^ 16'h0010;
         @(posedge toggle);
         #20;
         if (!fail || pass) $fatal(1, "ERRORE: guasto non rilevato");
 
         if (errors != 1 || bad_bits != 16'h0010 || err_addr != 22'h155 ||
-            (err_exp ^ err_got) != 16'h0010)
+            (err_exp ^ err_got) != 16'h0010 ||
+            err_again != err_exp || first_errors != 0)
             $fatal(1, "ERRORE: diagnostica sbagliata");
 
-        repeat (2000) @(posedge clk);
+        repeat (3000) @(posedge clk);
         $write("SERIALE: %s", line);
 
         $display("RISULTATO: AUTOTEST SUPERATO");
