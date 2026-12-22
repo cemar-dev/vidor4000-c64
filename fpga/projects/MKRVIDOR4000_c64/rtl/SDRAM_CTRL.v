@@ -116,7 +116,10 @@ module SDRAM_CTRL
     reg        rREQ_ARMED;
 
     reg [15:0] rDQ_OUT;
+    // CKE e abilitazione di DQ escono direttamente da registri,
+    // per rispettare il timing sui pin
     reg        rDQ_OE;
+    reg        rCKE;
 
     wire [15:0] wDQ_IN;
 
@@ -150,19 +153,15 @@ module SDRAM_CTRL
 
         oSDRAM_ADDR = 12'd0;
         oSDRAM_BA   = 2'b00;
-        oSDRAM_CKE  = 1'b1;
+        oSDRAM_CKE  = rCKE;
         oSDRAM_DQM  = oINIT_DONE ? 2'b00 : 2'b11;
 
         rDQ_OUT = rWRITE_DATA;
-        rDQ_OE  = 1'b0;
 
         case (rSTATE)
 
             ST_POWER_WAIT:
             begin
-                // CKE sale alcuni cicli (NOP) prima del primo
-                // comando, altrimenti la SDRAM lo ignora
-                oSDRAM_CKE = (rTIMER < 16'd10);
                 oSDRAM_DQM = 2'b11;
             end
 
@@ -226,7 +225,6 @@ module SDRAM_CTRL
 
             ST_WRITE_SETUP:
             begin
-                rDQ_OE = 1'b1;
                 oSDRAM_DQM = ~rBYTE_ENABLE;
             end
 
@@ -242,7 +240,6 @@ module SDRAM_CTRL
                 // A10 = 1: Auto-precharge
                 oSDRAM_ADDR = {1'b0, 1'b1, 2'b00, rADDR[7:0]};
 
-                rDQ_OE = 1'b1;
                 oSDRAM_DQM = ~rBYTE_ENABLE;
             end
 
@@ -272,6 +269,9 @@ module SDRAM_CTRL
             rWRITE         <= 1'b0;
 
             rREQ_ARMED     <= 1'b1;
+
+            rDQ_OE         <= 1'b0;
+            rCKE           <= 1'b0;
 
             oDATA          <= 16'd0;
             oDONE          <= 1'b0;
@@ -309,6 +309,11 @@ module SDRAM_CTRL
 
                 ST_POWER_WAIT:
                 begin
+                    // CKE sale alcuni cicli (NOP) prima del primo
+                    // comando, altrimenti la SDRAM lo ignora
+                    if (rTIMER < 16'd10)
+                        rCKE <= 1'b1;
+
                     if (rTIMER != 0)
                         rTIMER <= rTIMER - 1'b1;
                     else
@@ -428,7 +433,10 @@ module SDRAM_CTRL
                     else
                     begin
                         if (rWRITE)
+                        begin
+                            rDQ_OE <= 1'b1;
                             rSTATE <= ST_WRITE_SETUP;
+                        end
                         else
                             rSTATE <= ST_READ_CMD;
                     end
@@ -471,6 +479,7 @@ module SDRAM_CTRL
 
                 ST_WRITE_CMD:
                 begin
+                    rDQ_OE <= 1'b0;
                     rTIMER <= 16'd8;
                     rSTATE <= ST_RECOVER;
                 end
