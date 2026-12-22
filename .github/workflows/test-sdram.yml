@@ -37,6 +37,7 @@ jobs:
             -o build/tb_selftest \
             fpga/projects/MKRVIDOR4000_c64/rtl/SDRAM_CTRL.v \
             fpga/projects/MKRVIDOR4000_c64/rtl/SDRAM_SELFTEST.v \
+            fpga/projects/MKRVIDOR4000_c64/rtl/SDRAM_REPORT.v \
             fpga/projects/MKRVIDOR4000_c64/sim/tb_SDRAM_CTRL.v \
             fpga/projects/MKRVIDOR4000_c64/sim/tb_SDRAM_SELFTEST.v
           vvp build/tb_selftest
