@@ -94,6 +94,7 @@ wire wSYSTEM_RESET = rRESET_PIPE[3];
 // ============================================================
 // SDRAM SELF TEST
 // Esito su D0 (passata), D1 (OK), D2 (errore)
+// Dettagli in seriale su D13 (RX del SAM D21)
 // ============================================================
 
 wire        wTEST_REQ;
@@ -103,6 +104,11 @@ wire [15:0] wTEST_DATA;
 wire        wTEST_TOGGLE;
 wire        wTEST_PASS;
 wire        wTEST_FAIL;
+wire [31:0] wTEST_ERRORS;
+wire [15:0] wTEST_BAD_BITS;
+wire [21:0] wTEST_ERR_ADDR;
+wire [15:0] wTEST_ERR_EXP;
+wire [15:0] wTEST_ERR_GOT;
 
 SDRAM_SELFTEST SELFTEST_inst
 (
@@ -117,7 +123,25 @@ SDRAM_SELFTEST SELFTEST_inst
     .iDONE   (wSDRAM_DONE),
     .oTOGGLE (wTEST_TOGGLE),
     .oPASS   (wTEST_PASS),
-    .oFAIL   (wTEST_FAIL)
+    .oFAIL   (wTEST_FAIL),
+    .oERRORS   (wTEST_ERRORS),
+    .oBAD_BITS (wTEST_BAD_BITS),
+    .oERR_ADDR (wTEST_ERR_ADDR),
+    .oERR_EXP  (wTEST_ERR_EXP),
+    .oERR_GOT  (wTEST_ERR_GOT)
+);
+
+SDRAM_REPORT REPORT_inst
+(
+    .iCLK      (wMEM_CLK),
+    .iRESET    (wSYSTEM_RESET),
+    .iTOGGLE   (wTEST_TOGGLE),
+    .iERRORS   (wTEST_ERRORS),
+    .iBAD_BITS (wTEST_BAD_BITS),
+    .iERR_ADDR (wTEST_ERR_ADDR),
+    .iERR_EXP  (wTEST_ERR_EXP),
+    .iERR_GOT  (wTEST_ERR_GOT),
+    .oTX       (bMKR_D[13])
 );
 
 assign bMKR_D[0] = wTEST_TOGGLE;

@@ -26,7 +26,14 @@ module SDRAM_SELFTEST
     // Esito
     output reg        oTOGGLE,   // cambia a ogni passata completata
     output reg        oPASS,     // almeno una passata senza errori
-    output reg        oFAIL      // errore (resta attivo)
+    output reg        oFAIL,     // errore (resta attivo)
+
+    // Diagnostica
+    output reg [31:0] oERRORS,   // numero di letture sbagliate
+    output reg [15:0] oBAD_BITS, // bit risultati sbagliati almeno una volta
+    output reg [21:0] oERR_ADDR, // primo errore: indirizzo,
+    output reg [15:0] oERR_EXP,  // valore scritto
+    output reg [15:0] oERR_GOT   // e valore letto
 );
 
     reg [ADDR_BITS-1:0] rADDR;
@@ -52,6 +59,12 @@ module SDRAM_SELFTEST
             rADDR   <= {ADDR_BITS{1'b0}};
             rINVERT <= 1'b0;
             rWAIT   <= 1'b0;
+
+            oERRORS   <= 32'd0;
+            oBAD_BITS <= 16'd0;
+            oERR_ADDR <= 22'd0;
+            oERR_EXP  <= 16'd0;
+            oERR_GOT  <= 16'd0;
         end
         else if (!rWAIT)
         begin
@@ -73,6 +86,18 @@ module SDRAM_SELFTEST
             begin
                 oFAIL <= 1'b1;
                 oPASS <= 1'b0;
+
+                oBAD_BITS <= oBAD_BITS | (iDATA ^ oDATA);
+
+                if (~&oERRORS)
+                    oERRORS <= oERRORS + 1'b1;
+
+                if (!oFAIL)
+                begin
+                    oERR_ADDR <= oADDR;
+                    oERR_EXP  <= oDATA;
+                    oERR_GOT  <= iDATA;
+                end
             end
 
             if (&rADDR)
