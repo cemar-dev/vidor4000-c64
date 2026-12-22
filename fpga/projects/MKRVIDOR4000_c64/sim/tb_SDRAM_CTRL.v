@@ -1105,4 +1105,14 @@ module SDRAM_MODEL (
 
     end
 
+    // Un comando vale solo se CKE era gia' alto al fronte precedente
+    reg cke_prima = 1'b0;
+
+    always @(posedge clk) begin
+        if (cke === 1'b1 && cs_n === 1'b0 &&
+            {ras_n, cas_n, we_n} !== 3'b111 && cke_prima !== 1'b1)
+            $fatal(1, "ERRORE: comando senza CKE alto al ciclo precedente");
+        cke_prima <= cke;
+    end
+
 endmodule
