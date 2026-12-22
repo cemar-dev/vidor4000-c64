@@ -33,12 +33,16 @@ module SDRAM_SELFTEST
     output reg [15:0] oBAD_BITS, // bit risultati sbagliati almeno una volta
     output reg [21:0] oERR_ADDR, // primo errore: indirizzo,
     output reg [15:0] oERR_EXP,  // valore scritto
-    output reg [15:0] oERR_GOT   // e valore letto
+    output reg [15:0] oERR_GOT,  // e valore letto
+    output reg [15:0] oERR_AGAIN,    // rilettura della stessa cella
+    output reg [31:0] oFIRST_ERRORS  // errori della prima passata
 );
 
     reg [ADDR_BITS-1:0] rADDR;
     reg                 rINVERT;
     reg                 rWAIT;
+    reg                 rRETRY;      // rilettura dopo il primo errore
+    reg                 rFIRST;      // prima passata in corso
 
     wire [21:0] wFULL_ADDR = {{(22-ADDR_BITS){1'b0}}, rADDR};
 
@@ -65,6 +69,11 @@ module SDRAM_SELFTEST
             oERR_ADDR <= 22'd0;
             oERR_EXP  <= 16'd0;
             oERR_GOT  <= 16'd0;
+
+            oERR_AGAIN    <= 16'd0;
+            oFIRST_ERRORS <= 32'd0;
+            rRETRY        <= 1'b0;
+            rFIRST        <= 1'b1;
         end
         else if (!rWAIT)
         begin
@@ -80,9 +89,8 @@ module SDRAM_SELFTEST
         else if (iDONE)
         begin
             rWAIT <= 1'b0;
-            rADDR <= rADDR + 1'b1;
 
-            if (!oWRITE && (iDATA != oDATA))
+            if (!oWRITE && !rRETRY && (iDATA != oDATA))
             begin
                 oFAIL <= 1'b1;
                 oPASS <= 1'b0;
@@ -92,25 +100,41 @@ module SDRAM_SELFTEST
                 if (~&oERRORS)
                     oERRORS <= oERRORS + 1'b1;
 
-                if (!oFAIL)
-                begin
-                    oERR_ADDR <= oADDR;
-                    oERR_EXP  <= oDATA;
-                    oERR_GOT  <= iDATA;
-                end
+                if (rFIRST && ~&oFIRST_ERRORS)
+                    oFIRST_ERRORS <= oFIRST_ERRORS + 1'b1;
             end
 
-            if (&rADDR)
+            // Primo errore in assoluto: non si avanza, si rilegge
+            if (!oWRITE && !oFAIL && (iDATA != oDATA))
             begin
-                oWRITE <= ~oWRITE;
-
-                if (!oWRITE)
+                oERR_ADDR <= oADDR;
+                oERR_EXP  <= oDATA;
+                oERR_GOT  <= iDATA;
+                rRETRY    <= 1'b1;
+            end
+            else
+            begin
+                if (rRETRY)
                 begin
-                    rINVERT <= ~rINVERT;
-                    oTOGGLE <= ~oTOGGLE;
+                    oERR_AGAIN <= iDATA;
+                    rRETRY     <= 1'b0;
+                end
 
-                    if (!oFAIL && (iDATA == oDATA))
-                        oPASS <= 1'b1;
+                rADDR <= rADDR + 1'b1;
+
+                if (&rADDR)
+                begin
+                    oWRITE <= ~oWRITE;
+
+                    if (!oWRITE)
+                    begin
+                        rINVERT <= ~rINVERT;
+                        oTOGGLE <= ~oTOGGLE;
+                        rFIRST  <= 1'b0;
+
+                        if (!oFAIL && (iDATA == oDATA))
+                            oPASS <= 1'b1;
+                    end
                 end
             end
         end

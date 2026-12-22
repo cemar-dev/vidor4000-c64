@@ -1,6 +1,7 @@
 /*
  * Invia su seriale (8N1) l'esito di ogni passata:
- * E=errori B=bit errati A=indirizzo W=scritto R=letto (esadecimale)
+ * E=errori B=bit errati A=indirizzo W=scritto R=letto
+ * S=rilettura F=errori della prima passata (esadecimale)
  */
 
 module SDRAM_REPORT
@@ -16,10 +17,12 @@ module SDRAM_REPORT
     input      [21:0] iERR_ADDR,
     input      [15:0] iERR_EXP,
     input      [15:0] iERR_GOT,
+    input      [15:0] iERR_AGAIN,
+    input      [31:0] iFIRST_ERRORS,
     output reg        oTX
 );
 
-    localparam [5:0] LAST = 6'd41;
+    localparam [5:0] LAST = 6'd59;
 
     reg        rTOGGLE;
     reg        rBUSY;
@@ -38,6 +41,8 @@ module SDRAM_REPORT
     reg [15:0] rB;
     reg [23:0] rA;
     reg [15:0] rW;
+    reg [15:0] rS;
+    reg [31:0] rF;
 
     always @*
     begin
@@ -82,7 +87,25 @@ module SDRAM_REPORT
             6'd37: rCHAR = hex(rGOT[11:8]);
             6'd38: rCHAR = hex(rGOT[7:4]);
             6'd39: rCHAR = hex(rGOT[3:0]);
-            6'd40: rCHAR = 8'h0D;
+            6'd40: rCHAR = " ";
+            6'd41: rCHAR = "S";
+            6'd42: rCHAR = "=";
+            6'd43: rCHAR = hex(rS[15:12]);
+            6'd44: rCHAR = hex(rS[11:8]);
+            6'd45: rCHAR = hex(rS[7:4]);
+            6'd46: rCHAR = hex(rS[3:0]);
+            6'd47: rCHAR = " ";
+            6'd48: rCHAR = "F";
+            6'd49: rCHAR = "=";
+            6'd50: rCHAR = hex(rF[31:28]);
+            6'd51: rCHAR = hex(rF[27:24]);
+            6'd52: rCHAR = hex(rF[23:20]);
+            6'd53: rCHAR = hex(rF[19:16]);
+            6'd54: rCHAR = hex(rF[15:12]);
+            6'd55: rCHAR = hex(rF[11:8]);
+            6'd56: rCHAR = hex(rF[7:4]);
+            6'd57: rCHAR = hex(rF[3:0]);
+            6'd58: rCHAR = 8'h0D;
             default: rCHAR = 8'h0A;
         endcase
     end
@@ -114,6 +137,8 @@ module SDRAM_REPORT
                 rA      <= {2'b00, iERR_ADDR};
                 rW      <= iERR_EXP;
                 rGOT    <= iERR_GOT;
+                rS      <= iERR_AGAIN;
+                rF      <= iFIRST_ERRORS;
             end
         end
         else
