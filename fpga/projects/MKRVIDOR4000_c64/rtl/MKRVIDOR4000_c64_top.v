@@ -80,15 +80,49 @@ SYSTEM_PLL PLL_inst
 
 reg [3:0] rRESET_PIPE;
 
-always @(posedge wMEM_CLK or negedge iRESETn or negedge wPLL_LOCKED)
+// iRESETn non e' usato: il SAM D21 non lo pilota
+always @(posedge wMEM_CLK or negedge wPLL_LOCKED)
 begin
-    if (!iRESETn || !wPLL_LOCKED)
+    if (!wPLL_LOCKED)
         rRESET_PIPE <= 4'b1111;
     else
         rRESET_PIPE <= {rRESET_PIPE[2:0], 1'b0};
 end
 
 wire wSYSTEM_RESET = rRESET_PIPE[3];
+
+// ============================================================
+// SDRAM SELF TEST
+// Esito su D0 (passata), D1 (OK), D2 (errore)
+// ============================================================
+
+wire        wTEST_REQ;
+wire        wTEST_WRITE;
+wire [21:0] wTEST_ADDR;
+wire [15:0] wTEST_DATA;
+wire        wTEST_TOGGLE;
+wire        wTEST_PASS;
+wire        wTEST_FAIL;
+
+SDRAM_SELFTEST SELFTEST_inst
+(
+    .iCLK    (wMEM_CLK),
+    .iRESET  (wSYSTEM_RESET),
+    .oREQ    (wTEST_REQ),
+    .oWRITE  (wTEST_WRITE),
+    .oADDR   (wTEST_ADDR),
+    .oDATA   (wTEST_DATA),
+    .iDATA   (wSDRAM_DATA_OUT),
+    .iREADY  (wSDRAM_READY),
+    .iDONE   (wSDRAM_DONE),
+    .oTOGGLE (wTEST_TOGGLE),
+    .oPASS   (wTEST_PASS),
+    .oFAIL   (wTEST_FAIL)
+);
+
+assign bMKR_D[0] = wTEST_TOGGLE;
+assign bMKR_D[1] = wTEST_PASS;
+assign bMKR_D[2] = wTEST_FAIL;
 
 // ============================================================
 // SDRAM CONTROLLER
@@ -105,11 +139,11 @@ SDRAM_CTRL SDRAM_inst
     .iCLK         (wMEM_CLK),
     .iRESET       (wSYSTEM_RESET),
 
-    // Interfaccia utente temporaneamente inattiva
-    .iREQ         (1'b0),
-    .iWRITE       (1'b0),
-    .iADDR        (22'd0),
-    .iDATA        (16'd0),
+    // Interfaccia utente: autotest
+    .iREQ         (wTEST_REQ),
+    .iWRITE       (wTEST_WRITE),
+    .iADDR        (wTEST_ADDR),
+    .iDATA        (wTEST_DATA),
     .iBYTE_ENABLE (2'b11),
 
     // Segnali di stato
