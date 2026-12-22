@@ -107,6 +107,18 @@ jobs:
           cd fpga/projects/MKRVIDOR4000_c64/project
           quartus_sh --flow compile MKRVIDOR4000_c64
 
+      - name: Prepara sketch Arduino
+        run: |
+          python3 tools/make_bitstream.py \
+            fpga/projects/MKRVIDOR4000_c64/project/output_files/MKRVIDOR4000_c64.ttf \
+            arduino/sdram_selftest
+
+      - name: Salva sketch Arduino
+        uses: actions/upload-artifact@v5
+        with:
+          name: sdram-selftest-sketch
+          path: arduino/sdram_selftest
+
       - name: Salva risultati compilazione
         if: always()
         uses: actions/upload-artifact@v5
