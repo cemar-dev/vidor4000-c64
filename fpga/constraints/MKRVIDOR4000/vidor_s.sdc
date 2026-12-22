@@ -16,3 +16,26 @@ derive_pll_clocks
 
 # Clock uncertainty
 derive_clock_uncertainty
+
+# ------------------------------------------------------------
+# SDRAM (valori prudenti: verificare sul datasheet)
+# tAC 6.0 ns, tOH 2.5 ns, tIS 2.0 ns, tIH 1.0 ns
+# ------------------------------------------------------------
+
+create_generated_clock -name oSDRAM_CLK \
+    -source [get_pins {PLL_inst|altpll_component|auto_generated|pll1|clk[3]}] \
+    [get_ports {oSDRAM_CLK}]
+
+derive_clock_uncertainty
+
+set wSDRAM_OUT [get_ports {oSDRAM_ADDR[*] oSDRAM_BA[*] oSDRAM_CASn oSDRAM_CKE oSDRAM_CSn oSDRAM_DQM[*] oSDRAM_RASn oSDRAM_WEn bSDRAM_DQ[*]}]
+
+set_output_delay -clock oSDRAM_CLK -max  2.0 $wSDRAM_OUT
+set_output_delay -clock oSDRAM_CLK -min -1.0 $wSDRAM_OUT
+
+set_input_delay -clock oSDRAM_CLK -max 6.0 [get_ports {bSDRAM_DQ[*]}]
+set_input_delay -clock oSDRAM_CLK -min 2.5 [get_ports {bSDRAM_DQ[*]}]
+
+# Segnali lenti, senza requisiti di timing
+set_false_path -to   [get_ports {bMKR_D[*] oSAM_INT}]
+set_false_path -from [get_ports {iRESETn iSAM_INT}]
