@@ -20,10 +20,37 @@ module tb_SDRAM_SELFTEST;
     wire [1:0] ba, dqm;
     wire cke, cs_n, ras_n, cas_n, we_n;
 
+    wire [31:0] errors;
+    wire [15:0] bad_bits, err_exp, err_got;
+    wire [21:0] err_addr;
+    wire tx;
+
+    SDRAM_REPORT #(.CLKS_PER_BIT(4)) report_i (
+        .iCLK(clk), .iRESET(reset), .iTOGGLE(toggle), .iERRORS(errors),
+        .iBAD_BITS(bad_bits), .iERR_ADDR(err_addr), .iERR_EXP(err_exp),
+        .iERR_GOT(err_got), .oTX(tx));
+
+    // ricevitore seriale: 4 clock per bit
+    reg [8*42-1:0] line = 0;
+    reg [7:0] rx;
+    integer i;
+
+    always begin
+        @(negedge tx);
+        repeat (6) @(posedge clk);
+        for (i = 0; i < 8; i = i + 1) begin
+            rx[i] = tx;
+            repeat (4) @(posedge clk);
+        end
+        line = {line[8*41-1:0], rx};
+    end
+
     SDRAM_SELFTEST #(.ADDR_BITS(10)) test_i (
         .iCLK(clk), .iRESET(reset), .oREQ(req), .oWRITE(write_enable),
         .oADDR(addr), .oDATA(data_in), .iDATA(data_out), .iREADY(ready),
-        .iDONE(done), .oTOGGLE(toggle), .oPASS(pass), .oFAIL(fail));
+        .iDONE(done), .oTOGGLE(toggle), .oPASS(pass), .oFAIL(fail),
+        .oERRORS(errors), .oBAD_BITS(bad_bits), .oERR_ADDR(err_addr),
+        .oERR_EXP(err_exp), .oERR_GOT(err_got));
 
     SDRAM_CTRL ctrl_i (
         .iCLK(clk), .iRESET(reset), .iREQ(req), .iWRITE(write_enable),
@@ -51,6 +78,13 @@ module tb_SDRAM_SELFTEST;
         @(posedge toggle);
         #20;
         if (!fail || pass) $fatal(1, "ERRORE: guasto non rilevato");
+
+        if (errors != 1 || bad_bits != 16'h0010 || err_addr != 22'h155 ||
+            (err_exp ^ err_got) != 16'h0010)
+            $fatal(1, "ERRORE: diagnostica sbagliata");
+
+        repeat (2000) @(posedge clk);
+        $write("SERIALE: %s", line);
 
         $display("RISULTATO: AUTOTEST SUPERATO");
         $finish;
