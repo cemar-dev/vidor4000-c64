@@ -160,7 +160,9 @@ module SDRAM_CTRL
 
             ST_POWER_WAIT:
             begin
-                oSDRAM_CKE = 1'b0;
+                // CKE sale alcuni cicli (NOP) prima del primo
+                // comando, altrimenti la SDRAM lo ignora
+                oSDRAM_CKE = (rTIMER < 16'd10);
                 oSDRAM_DQM = 2'b11;
             end
 
