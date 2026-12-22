@@ -86,8 +86,6 @@ module SDRAM_CTRL
         ST_POWER_WAIT  = 5'd0,
         ST_PRECHARGE   = 5'd1,
         ST_PRE_WAIT    = 5'd2,
-        ST_EMRS        = 5'd3,
-        ST_EMRS_WAIT   = 5'd4,
         ST_MRS         = 5'd5,
         ST_MRS_WAIT    = 5'd6,
         ST_REFRESH1    = 5'd7,
@@ -124,6 +122,13 @@ module SDRAM_CTRL
 
     assign bSDRAM_DQ = rDQ_OE ? rDQ_OUT : 16'hzzzz;
     assign wDQ_IN = bSDRAM_DQ;
+
+    // Cattura di DQ a meta' ciclo: il dato resta valido
+    // troppo poco per il fronte di salita successivo.
+    reg [15:0] rDQ_CAPTURE;
+
+    always @(negedge iCLK)
+        rDQ_CAPTURE <= wDQ_IN;
 
     assign oREADY =
         oINIT_DONE &&
@@ -168,18 +173,6 @@ module SDRAM_CTRL
 
                 // A10 = 1: Precharge All
                 oSDRAM_ADDR[10] = 1'b1;
-            end
-
-            ST_EMRS:
-            begin
-                {oSDRAM_CS_n,
-                 oSDRAM_RAS_n,
-                 oSDRAM_CAS_n,
-                 oSDRAM_WE_n} = CMD_MODE;
-
-                // Extended Mode Register
-                oSDRAM_BA = 2'b01;
-                oSDRAM_ADDR = 12'h000;
             end
 
             ST_MRS:
@@ -336,27 +329,8 @@ module SDRAM_CTRL
                         rTIMER <= rTIMER - 1'b1;
                     else
                     begin
-                        rTIMER <= T_MRD;
-                        rSTATE <= ST_EMRS;
-                    end
-                end
-
-                // --------------------------------------------
-                // Extended Mode Register
-                // --------------------------------------------
-
-                ST_EMRS:
-                begin
-                    rTIMER <= T_MRD;
-                    rSTATE <= ST_EMRS_WAIT;
-                end
-
-                ST_EMRS_WAIT:
-                begin
-                    if (rTIMER != 0)
-                        rTIMER <= rTIMER - 1'b1;
-                    else
                         rSTATE <= ST_MRS;
+                    end
                 end
 
                 // --------------------------------------------
@@ -465,8 +439,8 @@ module SDRAM_CTRL
                 ST_READ_CMD:
                 begin
                     // CAS latency = 2
-                    // Campionamento FPGA un ciclo dopo la disponibilità del dato
-                    rTIMER <= 16'd2;
+                    // Dato catturato sul fronte di discesa
+                    rTIMER <= 16'd1;
                     rSTATE <= ST_READ_WAIT;
                 end
 
@@ -476,7 +450,7 @@ module SDRAM_CTRL
                         rTIMER <= rTIMER - 1'b1;
                     else
                     begin
-                        oDATA <= wDQ_IN;
+                        oDATA <= rDQ_CAPTURE;
                         rTIMER <= 16'd6;
                         rSTATE <= ST_RECOVER;
                     end
