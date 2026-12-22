@@ -9,7 +9,7 @@ module tb_SDRAM_CTRL;
     reg sdram_clk = 0;
 
     initial begin
-        #10;
+        #5; // sfasato di 180 gradi, come la PLL
         forever #5 sdram_clk = ~sdram_clk;
     end
 
@@ -147,9 +147,8 @@ end
         input [1:0] enables;
 
         begin
-            wait_ready();
-
             @(negedge clk);
+            wait_ready();
             addr = address;
             data_in = value;
             byte_enable = enables;
@@ -181,9 +180,8 @@ end
         input [15:0] expected;
 
         begin
-            wait_ready();
-
             @(negedge clk);
+            wait_ready();
             addr = address;
             write_enable = 1'b0;
             byte_enable = 2'b11;
@@ -747,7 +745,13 @@ module SDRAM_MODEL (
 
     wire [15:0] dq_in = dq;
 
-    assign dq = dq_oe ? dq_out : 16'hzzzz;
+    // uscita valida tAC dopo il fronte, mantenuta tOH dopo il successivo
+    reg [15:0] dq_pin = 16'hzzzz;
+
+    always @(posedge dq_oe) dq_pin <= #5.4 dq_out;
+    always @(negedge dq_oe) dq_pin <= #2.7 16'hzzzz;
+
+    assign dq = dq_pin;
 
     initial begin
         bank_active = 4'b0000;
@@ -882,7 +886,7 @@ module SDRAM_MODEL (
                         addr[7:0]
                     };
 
-                    read_count <= 2;
+                    read_count <= 1;
 
                     // Auto-precharge:
                     // attesa del maggiore tra tRAS e tRTP
