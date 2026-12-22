@@ -4,7 +4,7 @@
  *
  * SDRAM Controller
  * Device: Alliance Memory AS4C4M16SA-7BCN
- * Clock: 100 MHz
+ * Clock: 80 MHz
  * Capacity: 4M x 16 bit = 8 MB
  *
  * Single word access
@@ -52,18 +52,18 @@ module SDRAM_CTRL
 );
 
     // --------------------------------------------------------
-    // Timing: 100 MHz = 10 ns
+    // Timing: 80 MHz = 12.5 ns
     // Conservative cycle counts for the -7 device.
     // --------------------------------------------------------
 
-    localparam [15:0] INIT_WAIT = 16'd20000; // 200 us
+    localparam [15:0] INIT_WAIT = 16'd20000; // 250 us
     localparam [15:0] T_RP      = 16'd3;
     localparam [15:0] T_RCD     = 16'd3;
     localparam [15:0] T_RFC     = 16'd7;
     localparam [15:0] T_MRD     = 16'd2;
 
-    // 15.6 us at 100 MHz
-    localparam [10:0] REFRESH_INTERVAL = 11'd1546;
+    // 15.6 us at 80 MHz
+    localparam [10:0] REFRESH_INTERVAL = 11'd1236;
 
     // --------------------------------------------------------
     // SDRAM commands
