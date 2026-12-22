@@ -9,8 +9,8 @@ module tb_SDRAM_CTRL;
     reg sdram_clk = 0;
 
     initial begin
-        #5; // sfasato di 180 gradi, come la PLL
-        forever #5 sdram_clk = ~sdram_clk;
+        #6.25; // sfasato di 180 gradi, come la PLL
+        forever #6.25 sdram_clk = ~sdram_clk;
     end
 
     reg req = 0;
@@ -48,7 +48,7 @@ module tb_SDRAM_CTRL;
     integer refresh_window_end_cycle;
     integer refresh_window_timeout;
 
-    always #5 clk = ~clk;
+    always #6.25 clk = ~clk;
 
 // --------------------------------------------------------
 // Monitor intervallo reale tra comandi AUTO REFRESH
@@ -474,13 +474,13 @@ end
         // Attende che il contatore raggiunga la soglia.
         timeout = 0;
 
-        while (dut.rREFRESH_COUNT < 11'd1546 &&
+        while (dut.rREFRESH_COUNT < 11'd1236 &&
                timeout < 1600) begin
             @(negedge clk);
             timeout = timeout + 1;
         end
 
-        if (dut.rREFRESH_COUNT < 11'd1546)
+        if (dut.rREFRESH_COUNT < 11'd1236)
             $fatal(1,
                 "ERRORE: timeout raggiungimento soglia refresh");
 
@@ -624,7 +624,7 @@ end
         refresh_window_timeout = 0;
 
         while (memory.refresh_count < refresh_before + 4096 &&
-               refresh_window_timeout < 6400000) begin
+               refresh_window_timeout < 5120000) begin
 
             @(negedge clk);
             refresh_window_timeout = refresh_window_timeout + 1;
@@ -652,7 +652,7 @@ end
 
         // Controllo della durata effettiva.
         if ((refresh_window_end_cycle -
-             refresh_window_start_cycle) > 6400000)
+             refresh_window_start_cycle) > 5120000)
             $fatal(1,
                 "ERRORE: finestra refresh superiore a 64 ms");
 
@@ -680,7 +680,7 @@ endmodule
 // MODELLO COMPORTAMENTALE SDRAM
 // Alliance Memory AS4C4M16SA-7BCN
 //
-// Clock simulazione: 100 MHz
+// Clock simulazione: 80 MHz
 // Burst length: 1
 // CAS latency: 2
 // Auto-precharge

@@ -7,10 +7,10 @@ module tb_SDRAM_SELFTEST;
     reg sdram_clk = 0;
     reg reset = 1;
 
-    always #5 clk = ~clk;
+    always #6.25 clk = ~clk;
     initial begin
-        #5;
-        forever #5 sdram_clk = ~sdram_clk;
+        #6.25;
+        forever #6.25 sdram_clk = ~sdram_clk;
     end
 
     wire req, write_enable, done, ready, init_done, toggle, pass, fail;
