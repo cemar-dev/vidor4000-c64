@@ -97,6 +97,11 @@ wire wSYSTEM_RESET = rRESET_PIPE[3];
 // Dettagli in seriale su D13 (RX del SAM D21)
 // ============================================================
 
+wire [15:0] wSDRAM_DATA_OUT;
+wire        wSDRAM_DONE;
+wire        wSDRAM_READY;
+wire        wSDRAM_INIT_DONE;
+
 wire        wTEST_REQ;
 wire        wTEST_WRITE;
 wire [21:0] wTEST_ADDR;
@@ -135,6 +140,11 @@ SDRAM_SELFTEST SELFTEST_inst
     .oFIRST_ERRORS (wTEST_FIRST_ERRORS)
 );
 
+wire wREPORT_TX;
+wire wREPORT_BUSY;
+wire wCPU_TX;
+wire wCPU_LINE;
+
 SDRAM_REPORT REPORT_inst
 (
     .iCLK      (wMEM_CLK),
@@ -147,7 +157,9 @@ SDRAM_REPORT REPORT_inst
     .iERR_GOT  (wTEST_ERR_GOT),
     .iERR_AGAIN    (wTEST_ERR_AGAIN),
     .iFIRST_ERRORS (wTEST_FIRST_ERRORS),
-    .oTX       (bMKR_D[13])
+    .iHOLD     (wCPU_LINE),
+    .oTX       (wREPORT_TX),
+    .oBUSY     (wREPORT_BUSY)
 );
 
 assign bMKR_D[0] = wTEST_TOGGLE;
@@ -155,13 +167,39 @@ assign bMKR_D[1] = wTEST_PASS;
 assign bMKR_D[2] = wTEST_FAIL;
 
 // ============================================================
-// SDRAM CONTROLLER
+// CPU 6510 DI PROVA (1 MHz, clock a 24 MHz)
+// Esito su D3 (passata), D4 (OK), D5 (errore)
+// Seriale condivisa con la SDRAM su D13
 // ============================================================
 
-wire [15:0] wSDRAM_DATA_OUT;
-wire        wSDRAM_DONE;
-wire        wSDRAM_READY;
-wire        wSDRAM_INIT_DONE;
+reg [3:0] rCPU_RESET_PIPE;
+
+always @(posedge wCLK24 or negedge wPLL_LOCKED)
+begin
+    if (!wPLL_LOCKED)
+        rCPU_RESET_PIPE <= 4'b1111;
+    else
+        rCPU_RESET_PIPE <= {rCPU_RESET_PIPE[2:0], 1'b0};
+end
+
+C64_CPU_TEST CPU_TEST_inst
+(
+    .iCLK    (wCLK24),
+    .iRESET  (rCPU_RESET_PIPE[3]),
+    .iHOLD   (wREPORT_BUSY),
+    .oLINE   (wCPU_LINE),
+    .oTOGGLE (bMKR_D[3]),
+    .oPASS   (bMKR_D[4]),
+    .oFAIL   (bMKR_D[5]),
+    .oTX     (wCPU_TX)
+);
+
+// le due linee a riposo valgono 1
+assign bMKR_D[13] = wREPORT_TX & wCPU_TX;
+
+// ============================================================
+// SDRAM CONTROLLER
+// ============================================================
 
 SDRAM_CTRL SDRAM_inst
 (
