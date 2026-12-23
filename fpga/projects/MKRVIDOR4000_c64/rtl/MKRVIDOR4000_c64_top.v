@@ -233,11 +233,60 @@ SDRAM_CTRL SDRAM_inst
 );
 
 // ============================================================
-// HDMI - DISABLED UNTIL VIDEO CONTROLLER IMPLEMENTATION
+// HDMI - IMMAGINE DI PROVA 720x576 a 50 Hz
 // ============================================================
 
-assign oHDMI_TX  = 3'b000;
-assign oHDMI_CLK = 1'b0;
+wire wCLK_PIXEL;
+wire wCLK_BIT;
+wire wVIDEO_LOCKED;
+
+HDMI_PLL HDMI_PLL_inst
+(
+    .iCLK       (iCLK),
+    .oCLK_PIXEL (wCLK_PIXEL),
+    .oCLK_BIT   (wCLK_BIT),
+    .oLOCKED    (wVIDEO_LOCKED)
+);
+
+reg [3:0] rVIDEO_RESET_PIPE;
+
+always @(posedge wCLK_PIXEL or negedge wVIDEO_LOCKED)
+begin
+    if (!wVIDEO_LOCKED)
+        rVIDEO_RESET_PIPE <= 4'b1111;
+    else
+        rVIDEO_RESET_PIPE <= {rVIDEO_RESET_PIPE[2:0], 1'b0};
+end
+
+wire [7:0] wRED, wGREEN, wBLUE;
+wire       wHSYNC, wVSYNC, wDE;
+
+VIDEO_TEST VIDEO_inst
+(
+    .iCLK   (wCLK_PIXEL),
+    .iRESET (rVIDEO_RESET_PIPE[3]),
+    .oRED   (wRED),
+    .oGREEN (wGREEN),
+    .oBLUE  (wBLUE),
+    .oHSYNC (wHSYNC),
+    .oVSYNC (wVSYNC),
+    .oDE    (wDE)
+);
+
+HDMI_TX HDMI_TX_inst
+(
+    .iCLK_PIXEL (wCLK_PIXEL),
+    .iCLK_BIT   (wCLK_BIT),
+    .iRESET     (rVIDEO_RESET_PIPE[3]),
+    .iRED       (wRED),
+    .iGREEN     (wGREEN),
+    .iBLUE      (wBLUE),
+    .iHSYNC     (wHSYNC),
+    .iVSYNC     (wVSYNC),
+    .iDE        (wDE),
+    .oTMDS      (oHDMI_TX),
+    .oTMDS_CLK  (oHDMI_CLK)
+);
 
 assign bHDMI_SDA = 1'bz;
 assign bHDMI_SCL = 1'bz;
