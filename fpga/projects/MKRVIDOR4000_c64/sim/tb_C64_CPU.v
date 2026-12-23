@@ -1,7 +1,10 @@
 `timescale 1ns/1ps
 
-// CPU, RAM in SDRAM e video insieme: due passate del programma di prova,
-// poi salva la schermata. Usa SDRAM_MODEL di tb_SDRAM_CTRL.v
+// Sistema completo: le ROM arrivano dalla seriale, la CPU parte, la RAM
+// sta in SDRAM. Senza argomenti usa un piccolo KERNAL di prova (nessuna
+// ROM Commodore). Con +rom=file.hex (20480 byte: BASIC, KERNAL,
+// caratteri) aspetta READY. e salva la schermata in frame.ppm.
+// Usa SDRAM_MODEL di tb_SDRAM_CTRL.v
 module tb_C64_CPU;
 
     reg clk = 0;
@@ -41,74 +44,167 @@ module tb_C64_CPU;
     SDRAM_MODEL memory (.clk(sclk), .cke(scke), .cs_n(scs), .ras_n(sras),
         .cas_n(scas), .we_n(swe), .addr(sa), .ba(sba), .dqm(sdqm), .dq(sdq));
 
-    wire toggle, pass, fail, tx, line;
-    reg hold = 1;
-
-    wire wr_screen, wr_color;
+    wire wr_screen, wr_color, rom_wr, loaded, charset;
+    wire [14:0] rom_addr;
+    wire [7:0]  rom_data;
     wire [9:0] wr_addr;
     wire [7:0] wr_data, r, g, b;
     wire [3:0] border, back;
     wire de, hs, vs;
-    reg  vclk = 0, vreset = 1;
+    reg  vclk = 0, vreset = 1, video = 0;
+    reg  rx = 1;
 
-    always #18 vclk = ~vclk;
+    always #18 if (video) vclk = ~vclk;
+
+    // seriale accelerata: 8 clock per bit
+    ROM_LOADER #(.CLKS_PER_BIT(8)) loader (.iCLK(clk), .iRESET(reset),
+        .iRX(rx), .oWR(rom_wr), .oADDR(rom_addr), .oDATA(rom_data),
+        .oLOADED(loaded));
 
     VIC_TEXT vic (.iCPU_CLK(clk), .iWR_SCREEN(wr_screen), .iWR_COLOR(wr_color),
         .iWR_ADDR(wr_addr), .iWR_DATA(wr_data), .iBORDER(border), .iBACK(back),
+        .iCHARSET(charset), .iFONT_WR(rom_wr && rom_addr[14:12] == 3'b100),
+        .iFONT_ADDR(rom_addr[11:0]), .iFONT_DATA(rom_data),
         .iCLK(vclk), .iRESET(vreset), .oRED(r), .oGREEN(g), .oBLUE(b),
         .oHSYNC(hs), .oVSYNC(vs), .oDE(de));
 
-    C64_CPU_TEST dut (
-        .iCLK(clk), .iRESET(reset | ~init_done), .iHOLD(hold), .oLINE(line), .oTOGGLE(toggle),
-        .oPASS(pass), .oFAIL(fail), .oTX(tx), .iSDRAM(3'b001),
+    // CPU accelerata: la RAM la ferma comunque se non fa in tempo
+    C64_CORE #(.CPU_DIV(8)) dut (
+        .iCLK(clk), .iRESET(reset | ~init_done | ~loaded),
+        .iROM_WR(rom_wr), .iROM_ADDR(rom_addr), .iROM_DATA(rom_data),
         .oWR_SCREEN(wr_screen), .oWR_COLOR(wr_color), .oWR_ADDR(wr_addr),
-        .oWR_DATA(wr_data), .oBORDER(border), .oBACK(back),
+        .oWR_DATA(wr_data), .oBORDER(border), .oBACK(back), .oCHARSET(charset),
         .oM_TOGGLE(m_toggle), .oM_WRITE(m_write), .oM_ADDR(m_addr),
         .oM_DATA(m_wdata), .iM_ACK(m_ack), .iM_DATA(m_rdata));
 
+    reg [7:0] rom [0:20479];
+    reg [8*256-1:0] file;
+    reg [15:0] sum;
+    reg real_rom;
     integer fd, n;
 
-    reg [7:0] rx;
-    integer i;
-
-    always begin
-        @(negedge tx);
-        repeat (312) @(posedge clk);
-        for (i = 0; i < 8; i = i + 1) begin
-            rx[i] = tx;
-            repeat (208) @(posedge clk);
+    task send(input [7:0] value);
+        integer i;
+        begin
+            rx = 0;
+            repeat (8) @(posedge clk);
+            for (i = 0; i < 8; i = i + 1) begin
+                rx = value[i];
+                repeat (8) @(posedge clk);
+            end
+            rx = 1;
+            repeat (12) @(posedge clk);
         end
-        $write("%c", rx);
-    end
+    endtask
 
-    // con la linea occupata la CPU deve aspettare prima di trasmettere
-    initial begin
-        wait (line === 1'b1);
-        repeat (5000) @(posedge clk);
-        if (tx !== 1'b1) $fatal(1, "ERRORE: trasmette con linea occupata");
-        hold = 0;
-    end
+    // KERNAL di prova
+    integer p;
+    task code(input [7:0] value);
+        begin rom[p] = value; p = p + 1; end
+    endtask
+    task op2(input [7:0] o, input [7:0] v);
+        begin code(o); code(v); end
+    endtask
+    task op3(input [7:0] o, input [15:0] a);
+        begin code(o); code(a[7:0]); code(a[15:8]); end
+    endtask
+    task poke(input [15:0] a, input [7:0] v);
+        begin op2(8'hA9, v); op3(8'h8D, a); end
+    endtask
+
+    task test_rom;
+        begin
+            for (n = 0; n < 20480; n = n + 1) rom[n] = 8'h00;
+            rom[0] = 8'h5A;                          // $A000
+            p = 8192;                                // $E000
+            code(8'h78);                             // SEI
+            op2(8'hA2, 8'hFF); code(8'h9A);          // LDX #$FF, TXS
+            poke(16'h0001, 8'h37);                   // prima il dato
+            poke(16'h0000, 8'h2F);                   // poi la direzione
+            op3(8'hAD, 16'hD012); op2(8'hD0, 8'hFB); // aspetta raster 0
+            poke(16'hDC04, 8'h00);
+            poke(16'hDC05, 8'h04);
+            poke(16'hDC0D, 8'h81);
+            poke(16'hDC0E, 8'h11);
+            poke(16'h0002, 8'h00);
+            code(8'h58);                             // CLI
+            op2(8'hA5, 8'h02); op2(8'hC9, 8'h03);    // tre interrupt
+            op2(8'h90, 8'hFA);
+            code(8'h78);
+            op3(8'hAD, 16'hA000); op3(8'h8D, 16'h0400);
+            poke(16'hC000, 8'h0B);                   // passa dalla SDRAM
+            op3(8'hAD, 16'hC000); op3(8'h8D, 16'h0402);
+            poke(16'h0401, 8'h0F);
+            op3(8'h4C, 16'hE000 + (p - 8192));       // fine
+            p = 8192 + 16'h0100;                     // IRQ a $E100
+            op2(8'hE6, 8'h02); op3(8'hAD, 16'hDC0D); code(8'h40);
+            rom[8192 + 16'h1FFC] = 8'h00; rom[8192 + 16'h1FFD] = 8'hE0;
+            rom[8192 + 16'h1FFE] = 8'h00; rom[8192 + 16'h1FFF] = 8'hE1;
+        end
+    endtask
+
+    function ready_on_screen(input dummy);
+        integer i;
+        begin
+            ready_on_screen = 0;
+            for (i = 0; i < 1000; i = i + 40)
+                if (vic.rSCREEN[i] == 8'h12 && vic.rSCREEN[i+1] == 8'h05 &&
+                    vic.rSCREEN[i+2] == 8'h01 && vic.rSCREEN[i+3] == 8'h04 &&
+                    vic.rSCREEN[i+4] == 8'h19 && vic.rSCREEN[i+5] == 8'h2E)
+                    ready_on_screen = 1;
+        end
+    endfunction
+
+    reg [8*40-1:0] line;
+    integer row, col;
+    reg [7:0] c;
 
     initial begin
+        real_rom = $value$plusargs("rom=%s", file);
+        if (real_rom) $readmemh(file, rom); else test_rom;
+
         repeat (100) @(posedge clk);
         reset = 0;
 
-        @(toggle);
-        if (!pass || fail) $fatal(1, "ERRORE: prima passata");
-        @(toggle);
-        if (!pass || fail) $fatal(1, "ERRORE: seconda passata");
+        send("C"); send("6"); send("4"); send("R");
+        sum = 0;
+        for (n = 0; n < 20480; n = n + 1) begin
+            send(rom[n]);
+            sum = sum + rom[n];
+        end
+        send(sum[7:0]); send(sum[15:8]);
+        if (!loaded) $fatal(1, "ERRORE: caricamento ROM");
+        $display("ROM caricate");
 
-        // "OK" accanto a CPU (riga 5) e SDRAM (riga 7)
-        if (vic.rSCREEN[214] !== 8'h0F || vic.rSCREEN[215] !== 8'h0B ||
-            vic.rSCREEN[294] !== 8'h0F || vic.rSCREEN[295] !== 8'h0B ||
-            vic.rSCREEN[374] !== 8'h0F || vic.rSCREEN[375] !== 8'h0B ||
-            border !== 4'd14)
-            $fatal(1, "ERRORE: schermata");
+        if (!real_rom) begin
+            wait (vic.rSCREEN[1] == 8'h0F);
+            if (vic.rSCREEN[0] !== 8'h5A || vic.rSCREEN[2] !== 8'h0B)
+                $fatal(1, "ERRORE: %h %h", vic.rSCREEN[0], vic.rSCREEN[2]);
+            $display("RISULTATO: SISTEMA SUPERATO");
+            $finish;
+        end
 
-        // la prova ha scritto davvero fino in cima (seconda passata: 1)
-        if (memory.mem[16'hFFF0] !== 16'h000E || memory.mem[16'h0800] !== 16'h0009)
-            $fatal(1, "ERRORE: RAM %h %h", memory.mem[16'hFFF0], memory.mem[16'h0800]);
+        n = 0;
+        while (!ready_on_screen(0) && n < 2000) begin
+            #1_000_000;
+            n = n + 1;
+        end
 
+        #20_000_000;                               // lascia lampeggiare
+        for (row = 0; row < 25; row = row + 1) begin
+            for (col = 0; col < 40; col = col + 1) begin
+                c = vic.rSCREEN[row * 40 + col];
+                if (c >= 1 && c <= 26) c = c + 8'h40;
+                else if (c < 32 || c > 63) c = "#";
+                line[8*(39 - col) +: 8] = c;
+            end
+            $display("|%s|", line);
+        end
+        if (!ready_on_screen(0)) $fatal(1, "ERRORE: READY. non compare");
+        $display("READY. dopo %0d ms simulati, bordo %0d sfondo %0d", n, border, back);
+
+        video = 1;
+        repeat (10) @(posedge vclk);
         vreset = 0;
         @(negedge vs);
         fd = $fopen("frame.ppm", "wb");
@@ -119,14 +215,12 @@ module tb_C64_CPU;
             $fwrite(fd, "%c%c%c", r, g, b);
         end
         $fclose(fd);
-
-        $display("RISULTATO: CPU SUPERATA");
         $finish;
     end
 
     initial begin
-        #20_000_000_000.0;
-        $fatal(1, "ERRORE: timeout, test %0d", memory.mem[2][7:0]);
+        #8_000_000_000.0;
+        $fatal(1, "ERRORE: timeout");
     end
 
 endmodule
