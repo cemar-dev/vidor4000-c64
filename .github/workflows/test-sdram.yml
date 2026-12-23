@@ -42,9 +42,9 @@ jobs:
             fpga/projects/MKRVIDOR4000_c64/sim/tb_SDRAM_SELFTEST.v
           vvp build/tb_selftest
 
-      - name: Simulate 6510 CPU (circa 10 minuti)
+      - name: Simulate 6510 CPU e RAM in SDRAM
         run: |
-          sudo apt-get install -y ghdl
+          sudo apt-get install -y ghdl verilator
           sh tools/sim_cpu.sh
 
       - name: Simulate HDMI video
