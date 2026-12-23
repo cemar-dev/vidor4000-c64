@@ -63,6 +63,15 @@ set_global_assignment -name VERILOG_FILE ../rtl/SDRAM_CTRL.v
 set_global_assignment -name VERILOG_FILE ../rtl/SDRAM_SELFTEST.v
 set_global_assignment -name VERILOG_FILE ../rtl/SDRAM_REPORT.v
 
+# CPU 6510 (core T65) e programma di prova
+set_global_assignment -name VHDL_FILE ../../../ip/T65/T65_Pack.vhd
+set_global_assignment -name VHDL_FILE ../../../ip/T65/T65_ALU.vhd
+set_global_assignment -name VHDL_FILE ../../../ip/T65/T65_MCode.vhd
+set_global_assignment -name VHDL_FILE ../../../ip/T65/T65.vhd
+set_global_assignment -name VHDL_FILE ../rtl/CPU_6510.vhd
+set_global_assignment -name VERILOG_FILE ../rtl/C64_CPU_TEST.v
+set_global_assignment -name SEARCH_PATH ../rtl
+
 
 # ------------------------------------------------------------
 # PARTITION
