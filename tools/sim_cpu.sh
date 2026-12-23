@@ -1,6 +1,7 @@
 #!/bin/sh
-# Simula CPU, RAM in SDRAM e video: GHDL converte il VHDL in Verilog,
-# Verilator esegue (circa 20 minuti).
+# Simula il sistema completo: GHDL converte il VHDL in Verilog,
+# Verilator esegue.
+# Con le ROM:  ROMS=cartella SALVA=/percorso/frame.ppm sh tools/sim_cpu.sh
 set -e
 cd "$(dirname "$0")/../fpga/projects/MKRVIDOR4000_c64/rtl"
 W=$(mktemp -d)
@@ -18,9 +19,14 @@ awk '/^module/ { split("", seen) }
 
 # Verilator: molto piu' veloce di Icarus su milioni di cicli
 verilator --binary --timing -j 2 --top-module tb_C64_CPU -Wno-fatal \
-    +1364-2005ext+v95 --Mdir $W/obj -o tb $W/cpu.v95 C64_CPU_TEST.v C64_RAM.v SDRAM_CTRL.v \
+    +1364-2005ext+v95 --Mdir $W/obj -o tb $W/cpu.v95 C64_CORE.v ROM_LOADER.v C64_RAM.v SDRAM_CTRL.v \
     VIC_TEXT.v ../sim/tb_SDRAM_CTRL.v ../sim/tb_C64_CPU.v > $W/verilator.log 2>&1 \
     || { cat $W/verilator.log; exit 1; }
-cp cpu_test.hex charset.hex $W/
-(cd $W && ./obj/tb)
+ARG=
+if [ -n "$ROMS" ]; then
+    cat "$ROMS/basic.rom" "$ROMS/kernal.rom" "$ROMS/chargen.rom" |
+        od -An -v -tx1 | tr -s ' ' '\n' | sed '/^$/d' > $W/rom.hex
+    ARG=+rom=rom.hex
+fi
+(cd $W && ./obj/tb $ARG)
 [ -z "$SALVA" ] || cp $W/frame.ppm "$SALVA"
