@@ -46,3 +46,11 @@ jobs:
         run: |
           sudo apt-get install -y ghdl
           sh tools/sim_cpu.sh
+
+      - name: Simulate HDMI video
+        run: |
+          R=fpga/projects/MKRVIDOR4000_c64/rtl
+          iverilog -g2012 -s tb_HDMI -o build/tb_hdmi \
+            $R/VIDEO_TEST.v $R/TMDS_ENCODER.v $R/HDMI_TX.v \
+            fpga/projects/MKRVIDOR4000_c64/sim/tb_HDMI.v
+          vvp build/tb_hdmi
