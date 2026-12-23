@@ -4,7 +4,7 @@ Emulatore hardware del Commodore 64 per **Arduino MKR Vidor 4000**, realizzato n
 
 L'obiettivo è un Commodore 64 utilizzabile su un televisore HDMI, con tastiera USB, controller PlayStation 4 e caricamento dei programmi da microSD.
 
-> **Progetto in sviluppo:** non esegue ancora il BASIC né i giochi.
+> **Progetto in sviluppo:** manca ancora la tastiera, quindi non si possono scrivere programmi né giocare.
 
 ## Stato del progetto
 
@@ -15,20 +15,24 @@ L'obiettivo è un Commodore 64 utilizzabile su un televisore HDMI, con tastiera 
 | Uscita HDMI 720×576 a 50 Hz | funziona sulla scheda |
 | VIC-II, solo modo testo 40×25 | funziona sulla scheda |
 | 64 KB di RAM in SDRAM e commutazione RAM/ROM/I-O | funziona sulla scheda |
-| Caricamento delle ROM BASIC, KERNAL e caratteri | da fare |
-| CIA 6526 e tastiera USB | da fare |
+| Caricamento da microSD delle ROM BASIC, KERNAL e caratteri | da provare sulla scheda |
+| Avvio del BASIC V2 (`READY.`) | provato in simulazione |
+| CIA 6526: porte e timer A | provato in simulazione |
+| Tastiera (e resto dei CIA) | da fare |
 | VIC-II completo (bitmap, sprite, raster) | da fare |
 | SID (audio) | da fare |
-| Caricamento da microSD e controller PS4 | da fare |
+| Programmi da microSD e controller PS4 | da fare |
 
-Oggi all'avvio la scheda prova una volta la SDRAM, poi il 6510 esegue un programma di prova che controlla CPU, memoria e commutazione delle ROM, e mostra l'esito sullo schermo.
+Oggi all'avvio la scheda prova una volta la SDRAM, legge le ROM dalla microSD e avvia il C64 fino al `READY.` del BASIC.
 
 ## Cosa serve
 
 - Arduino MKR Vidor 4000
 - cavo micro HDMI e un televisore o monitor che accetti 576p a 50 Hz
 - cavo USB per caricare lo sketch
-- Arduino IDE con il pacchetto delle schede SAMD
+- Arduino MKR MEM Shield e una microSD formattata FAT32
+- le tre ROM del C64 (vedi sotto)
+- Arduino IDE con il pacchetto delle schede SAMD e la libreria SD
 
 ## Compilazione
 
@@ -46,15 +50,27 @@ python3 tools/make_bitstream.py fpga/projects/MKRVIDOR4000_c64/project/output_fi
 2. Copiare nella stessa cartella questi file, presi dalla libreria VidorPeripherals di Arduino, correggendo solo i percorsi degli `#include`: `VidorJTAG.cpp`, `VidorJTAG.h`, `VidorMailbox.cpp`, `VidorMailbox.h`, `jtag_host.cpp`, `jtag_host.h`, `libxsvf.h`, `tap.c`.
 3. Aprire lo sketch con Arduino IDE, scegliere la scheda MKR Vidor 4000 e caricarlo.
 
+## ROM sulla microSD
+
+Creare nella microSD la cartella `c64` e copiarci:
+
+| File | Contenuto | Dimensione |
+|---|---|---|
+| `basic.rom` | BASIC V2 (901226-01) | 8192 byte |
+| `kernal.rom` | KERNAL (provato con 901227-03) | 8192 byte |
+| `chargen.rom` | caratteri (901225-01) | 4096 byte |
+
+Montare la MKR MEM Shield sulla Vidor **a scheda spenta**, e solo con questa versione (o successive): le precedenti pilotavano gli stessi pin usati dalla shield.
+
 ## Cosa si vede
 
-- **Sullo schermo:** l'esito di CPU, SDRAM e RAM. Il bordo rosso indica un errore.
-- **LED della scheda:** fisso se le prove sono superate, lampeggio veloce in caso di errore, lento in attesa.
-- **Monitor seriale (115200):** il dettaglio delle prove.
+- **Sullo schermo:** la schermata di avvio del BASIC con il cursore lampeggiante. Lo schermo resta vuoto finché le ROM non arrivano.
+- **LED della scheda:** fisso se SDRAM e ROM sono a posto, lampeggio veloce se la SDRAM dà errore, lento in attesa.
+- **Monitor seriale (115200):** stato della SDRAM e delle ROM (per esempio quale file manca).
 
 ## Simulazioni
 
-Il workflow **SDRAM Controller Simulation** prova controller SDRAM, autotest, uscita video e CPU con la sua memoria. L'ultima usa GHDL e Verilator (`sh tools/sim_cpu.sh`) e richiede diversi minuti.
+Il workflow **SDRAM Controller Simulation** prova controller SDRAM, autotest, uscita video e il sistema completo. Quest'ultima usa GHDL e Verilator (`sh tools/sim_cpu.sh`) con un piccolo KERNAL di prova, senza ROM Commodore. Chi ha le ROM può simulare l'avvio vero: `ROMS=cartella SALVA=$PWD/schermata.ppm sh tools/sim_cpu.sh` (diversi minuti).
 
 ## Struttura
 
@@ -68,7 +84,7 @@ Il workflow **SDRAM Controller Simulation** prova controller SDRAM, autotest, us
 
 ## ROM del Commodore 64
 
-Il repository **non contiene le ROM originali** (BASIC, KERNAL, caratteri), che sono protette da copyright: non vanno caricate qui. I caratteri usati ora sono stati disegnati per questo progetto.
+Il repository **non contiene le ROM originali** (BASIC, KERNAL, caratteri), che sono protette da copyright: non vanno caricate qui. Ognuno deve procurarsele legittimamente e metterle sulla propria microSD.
 
 ## Uso dell'intelligenza artificiale
 
