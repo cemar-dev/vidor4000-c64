@@ -38,7 +38,7 @@ set_input_delay -clock oSDRAM_CLK -min 2.5 [get_ports {bSDRAM_DQ[*]}]
 
 # Segnali lenti, senza requisiti di timing
 set_false_path -to   [get_ports {bMKR_D[*] oSAM_INT}]
-set_false_path -from [get_ports {iRESETn iSAM_INT}]
+set_false_path -from [get_ports {iRESETn iSAM_INT bMKR_D[*]}]
 
 # Il video ha un PLL suo: i passaggi con la CPU sono risincronizzati
 set_clock_groups -asynchronous \
