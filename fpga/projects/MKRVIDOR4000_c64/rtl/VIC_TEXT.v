@@ -1,0 +1,147 @@
+/*
+ * VIC-II, prima versione: modo testo 40x25 su 720x576 a 50 Hz.
+ * Ogni punto del C64 occupa 2x2 pixel. Tiene una copia della RAM video
+ * ($0400) e della RAM colore ($D800), scritte dalla CPU.
+ */
+module VIC_TEXT
+(
+    // lato CPU
+    input            iCPU_CLK,
+    input            iWR_SCREEN,
+    input            iWR_COLOR,
+    input      [9:0] iWR_ADDR,
+    input      [7:0] iWR_DATA,
+    input      [3:0] iBORDER,
+    input      [3:0] iBACK,
+
+    // lato video (27 MHz)
+    input            iCLK,
+    input            iRESET,
+    output reg [7:0] oRED,
+    output reg [7:0] oGREEN,
+    output reg [7:0] oBLUE,
+    output reg       oHSYNC,
+    output reg       oVSYNC,
+    output reg       oDE
+);
+
+    reg [9:0] rX, rY;
+
+    always @(posedge iCLK)
+    begin
+        if (iRESET)
+        begin
+            rX <= 10'd0;
+            rY <= 10'd0;
+        end
+        else if (rX != 10'd863)
+            rX <= rX + 1'b1;
+        else
+        begin
+            rX <= 10'd0;
+            rY <= (rY == 10'd624) ? 10'd0 : rY + 1'b1;
+        end
+    end
+
+    // finestra di testo 640x400
+    wire       wWINDOW = rX >= 10'd40 && rX < 10'd680 &&
+                         rY >= 10'd88 && rY < 10'd488;
+    wire [9:0] wPX = rX - 10'd40;
+    wire [9:0] wPY = rY - 10'd88;
+    wire [5:0] wCOL = wPX[9:4];
+    wire [4:0] wROW = wPY[8:4];
+    wire [9:0] wCELL = {wROW, 5'd0} + {2'd0, wROW, 3'd0} + wCOL;  // riga*40
+
+    reg [7:0] rSCREEN [0:1023];
+    reg [3:0] rCOLOR  [0:1023];
+    reg [7:0] rFONT   [0:1023];
+
+    initial $readmemh("charset.hex", rFONT);
+
+    always @(posedge iCPU_CLK)
+    begin
+        if (iWR_SCREEN)
+            rSCREEN[iWR_ADDR] <= iWR_DATA;
+
+        if (iWR_COLOR)
+            rCOLOR[iWR_ADDR] <= iWR_DATA[3:0];
+    end
+
+    // stadio 1: codice e colore del carattere
+    reg [7:0] rCODE;
+    reg [3:0] rFG;
+    reg       rWIN1, rDE1, rHS1, rVS1;
+    reg [2:0] rBITX1, rLINE1;
+
+    // stadio 2: riga del carattere
+    reg [7:0] rBITS;
+    reg [3:0] rFG2;
+    reg       rINV, rWIN2, rDE2, rHS2, rVS2;
+    reg [2:0] rBITX2;
+
+    // colori scritti dalla CPU, risincronizzati
+    reg [3:0] rBORDER1, rBORDER2, rBACK1, rBACK2;
+
+    always @(posedge iCLK)
+    begin
+        rCODE  <= rSCREEN[wCELL];
+        rFG    <= rCOLOR[wCELL];
+        rWIN1  <= wWINDOW;
+        rDE1   <= !iRESET && rX < 10'd720 && rY < 10'd576;
+        rHS1   <= !(rX >= 10'd732 && rX < 10'd796);
+        rVS1   <= !(rY >= 10'd581 && rY < 10'd586);
+        rBITX1 <= wPX[3:1];
+        rLINE1 <= wPY[3:1];
+
+        rBITS  <= rFONT[{rCODE[6:0], rLINE1}];
+        rINV   <= rCODE[7];
+        rFG2   <= rFG;
+        rWIN2  <= rWIN1;
+        rDE2   <= rDE1;
+        rHS2   <= rHS1;
+        rVS2   <= rVS1;
+        rBITX2 <= rBITX1;
+
+        rBORDER1 <= iBORDER;
+        rBORDER2 <= rBORDER1;
+        rBACK1   <= iBACK;
+        rBACK2   <= rBACK1;
+    end
+
+    wire       wDOT = rBITS[3'd7 - rBITX2] ^ rINV;
+    wire [3:0] wINDEX = !rWIN2 ? rBORDER2 : wDOT ? rFG2 : rBACK2;
+
+    // palette del C64 (valori di Pepto)
+    reg [23:0] rRGB;
+
+    always @*
+    begin
+        case (wINDEX)
+            4'd0:  rRGB = 24'h000000;
+            4'd1:  rRGB = 24'hFFFFFF;
+            4'd2:  rRGB = 24'h68372B;
+            4'd3:  rRGB = 24'h70A4B2;
+            4'd4:  rRGB = 24'h6F3D86;
+            4'd5:  rRGB = 24'h588D43;
+            4'd6:  rRGB = 24'h352879;
+            4'd7:  rRGB = 24'hB8C76F;
+            4'd8:  rRGB = 24'h6F4F25;
+            4'd9:  rRGB = 24'h433900;
+            4'd10: rRGB = 24'h9A6759;
+            4'd11: rRGB = 24'h444444;
+            4'd12: rRGB = 24'h6C6C6C;
+            4'd13: rRGB = 24'h9AD284;
+            4'd14: rRGB = 24'h6C5EB5;
+            default: rRGB = 24'h959595;
+        endcase
+    end
+
+    always @(posedge iCLK)
+    begin
+        {oRED, oGREEN, oBLUE} <= rRGB;
+        oDE    <= rDE2;
+        oHSYNC <= rHS2;
+        oVSYNC <= rVS2;
+    end
+
+endmodule

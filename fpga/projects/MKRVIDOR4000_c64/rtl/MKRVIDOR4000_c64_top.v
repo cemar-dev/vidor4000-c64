@@ -182,6 +182,11 @@ begin
         rCPU_RESET_PIPE <= {rCPU_RESET_PIPE[2:0], 1'b0};
 end
 
+wire       wWR_SCREEN, wWR_COLOR;
+wire [9:0] wWR_ADDR;
+wire [7:0] wWR_DATA;
+wire [3:0] wBORDER, wBACK;
+
 C64_CPU_TEST CPU_TEST_inst
 (
     .iCLK    (wCLK24),
@@ -191,7 +196,14 @@ C64_CPU_TEST CPU_TEST_inst
     .oTOGGLE (bMKR_D[3]),
     .oPASS   (bMKR_D[4]),
     .oFAIL   (bMKR_D[5]),
-    .oTX     (wCPU_TX)
+    .oTX     (wCPU_TX),
+    .iSDRAM     ({wTEST_TOGGLE, wTEST_FAIL, wTEST_PASS}),
+    .oWR_SCREEN (wWR_SCREEN),
+    .oWR_COLOR  (wWR_COLOR),
+    .oWR_ADDR   (wWR_ADDR),
+    .oWR_DATA   (wWR_DATA),
+    .oBORDER    (wBORDER),
+    .oBACK      (wBACK)
 );
 
 // le due linee a riposo valgono 1
@@ -233,7 +245,7 @@ SDRAM_CTRL SDRAM_inst
 );
 
 // ============================================================
-// HDMI - IMMAGINE DI PROVA 720x576 a 50 Hz
+// VIDEO: VIC IN MODO TESTO, HDMI 720x576 a 50 Hz
 // ============================================================
 
 wire wCLK_PIXEL;
@@ -261,8 +273,15 @@ end
 wire [7:0] wRED, wGREEN, wBLUE;
 wire       wHSYNC, wVSYNC, wDE;
 
-VIDEO_TEST VIDEO_inst
+VIC_TEXT VIC_inst
 (
+    .iCPU_CLK   (wCLK24),
+    .iWR_SCREEN (wWR_SCREEN),
+    .iWR_COLOR  (wWR_COLOR),
+    .iWR_ADDR   (wWR_ADDR),
+    .iWR_DATA   (wWR_DATA),
+    .iBORDER    (wBORDER),
+    .iBACK      (wBACK),
     .iCLK   (wCLK_PIXEL),
     .iRESET (rVIDEO_RESET_PIPE[3]),
     .oRED   (wRED),
