@@ -746,12 +746,17 @@ module SDRAM_MODEL (
     wire [15:0] dq_in = dq;
 
     // uscita valida tAC dopo il fronte, mantenuta tOH dopo il successivo
-    reg [15:0] dq_pin = 16'hzzzz;
+    // (scritto senza ritardi su valori 'z', che Verilator non accetta)
+    reg [15:0] dq_pin;
+    reg        pin_oe = 0;
 
-    always @(posedge dq_oe) dq_pin <= #5.4 dq_out;
-    always @(negedge dq_oe) dq_pin <= #2.7 16'hzzzz;
+    always @(posedge dq_oe) begin
+        dq_pin <= #5.4 dq_out;
+        pin_oe <= #5.4 1'b1;
+    end
+    always @(negedge dq_oe) pin_oe <= #2.7 1'b0;
 
-    assign dq = dq_pin;
+    assign dq = pin_oe ? dq_pin : 16'hzzzz;
 
     initial begin
         bank_active = 4'b0000;
