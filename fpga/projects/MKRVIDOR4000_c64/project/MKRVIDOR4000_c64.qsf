@@ -77,6 +77,7 @@ set_global_assignment -name VERILOG_FILE ../rtl/HDMI_PLL.v
 set_global_assignment -name VERILOG_FILE ../rtl/TMDS_ENCODER.v
 set_global_assignment -name VERILOG_FILE ../rtl/HDMI_TX.v
 set_global_assignment -name VERILOG_FILE ../rtl/VIC_TEXT.v
+set_global_assignment -name VERILOG_FILE ../rtl/C64_RAM.v
 
 
 # ------------------------------------------------------------
