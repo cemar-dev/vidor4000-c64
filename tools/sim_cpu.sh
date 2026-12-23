@@ -15,5 +15,7 @@ awk '/^module/ { split("", seen) }
      /^  assign [a-z0-9_]+ = [a-z0-9_]+; / { if ($2 ";" == $4) next }
      { print }' $W/cpu_raw.v > $W/cpu.v
 
-iverilog -g2005 -s tb_C64_CPU -o $W/tb $W/cpu.v C64_CPU_TEST.v ../sim/tb_C64_CPU.v
-vvp -n $W/tb
+iverilog -g2005 -s tb_C64_CPU -o $W/tb $W/cpu.v C64_CPU_TEST.v VIC_TEXT.v ../sim/tb_C64_CPU.v
+cp cpu_test.hex charset.hex $W/
+(cd $W && vvp -n tb)
+[ -z "$SALVA" ] || cp $W/frame.ppm "$SALVA"
