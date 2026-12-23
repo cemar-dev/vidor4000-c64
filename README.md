@@ -4,7 +4,7 @@ Emulatore hardware del Commodore 64 per **Arduino MKR Vidor 4000**, realizzato n
 
 L'obiettivo è un Commodore 64 utilizzabile su un televisore HDMI, con tastiera USB, controller PlayStation 4 e caricamento dei programmi da microSD.
 
-> **Progetto in sviluppo:** manca ancora la tastiera, quindi non si possono scrivere programmi né giocare.
+> **Progetto in sviluppo:** si scrive dal monitor seriale del PC; mancano la tastiera USB, l'audio, la grafica e il caricamento dei programmi.
 
 ## Stato del progetto
 
@@ -17,8 +17,9 @@ L'obiettivo è un Commodore 64 utilizzabile su un televisore HDMI, con tastiera 
 | 64 KB di RAM in SDRAM e commutazione RAM/ROM/I-O | funziona sulla scheda |
 | Caricamento da microSD delle ROM BASIC, KERNAL e caratteri | funziona sulla scheda |
 | Avvio del BASIC V2 (`READY.`) | funziona sulla scheda |
-| CIA 6526: porte e timer A | provato in simulazione |
-| Tastiera (e resto dei CIA) | da fare |
+| CIA 6526: porte e timer A | funziona sulla scheda |
+| Tastiera dal monitor seriale | da provare sulla scheda |
+| Tastiera USB e resto dei CIA | da fare |
 | VIC-II completo (bitmap, sprite, raster) | da fare |
 | SID (audio) | da fare |
 | Programmi da microSD e controller PS4 | da fare |
@@ -61,6 +62,14 @@ Creare nella microSD la cartella `c64` e copiarci:
 | `chargen.rom` | caratteri (901225-01) | 4096 byte |
 
 Montare la MKR MEM Shield sulla Vidor **a scheda spenta**, e solo con questa versione (o successive): le precedenti pilotavano gli stessi pin usati dalla shield.
+
+## Scrivere sul C64
+
+Aprire il monitor seriale a 115200 baud con fine riga **Nuova riga**: ogni riga inviata viene battuta sulla tastiera del C64, seguita da RETURN. Maiuscole e minuscole producono lo stesso tasto.
+
+I tasti speciali si scrivono tra parentesi graffe: `{stop}` `{restore}` `{reset}` `{clr}` `{home}` `{del}` `{inst}` `{up}` `{down}` `{left}` `{right}` `{f1}` … `{f8}`. La freccia a sinistra è `_`, la freccia in su (potenza) è `^`.
+
+Per prova: `PRINT 2+2`
 
 ## Cosa si vede
 
