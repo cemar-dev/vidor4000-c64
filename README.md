@@ -14,7 +14,7 @@ L'obiettivo è un Commodore 64 utilizzabile su un televisore HDMI, con tastiera 
 | CPU 6510 (core T65) | funziona sulla scheda |
 | Uscita HDMI 720×576 a 50 Hz | funziona sulla scheda |
 | VIC-II, solo modo testo 40×25 | funziona sulla scheda |
-| 64 KB di RAM in SDRAM e commutazione RAM/ROM/I-O | superata la simulazione e la compilazione, da confermare sulla scheda |
+| 64 KB di RAM in SDRAM e commutazione RAM/ROM/I-O | funziona sulla scheda |
 | Caricamento delle ROM BASIC, KERNAL e caratteri | da fare |
 | CIA 6526 e tastiera USB | da fare |
 | VIC-II completo (bitmap, sprite, raster) | da fare |
