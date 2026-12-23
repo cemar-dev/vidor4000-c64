@@ -84,7 +84,15 @@ module VIC_TEXT
     reg       rWIN1, rDE1, rHS1, rVS1;
     reg [2:0] rBITX1, rLINE1;
 
-    // stadio 2: riga del carattere
+    // stadio 2: copia del codice. Senza questo registro Quartus usa
+    // rCODE come indirizzo della ROM caratteri e la RAM dello schermo,
+    // rimasta a lettura asincrona, finisce nei registri
+    reg [7:0] rCODEB;
+    reg [3:0] rFGB;
+    reg       rWINB, rDEB, rHSB, rVSB;
+    reg [2:0] rBITXB, rLINEB;
+
+    // stadio 3: riga del carattere
     reg [7:0] rBITS;
     reg [3:0] rFG2;
     reg       rWIN2, rDE2, rHS2, rVS2;
@@ -105,13 +113,22 @@ module VIC_TEXT
         rBITX1 <= wPX[3:1];
         rLINE1 <= wPY[3:1];
 
-        rBITS  <= rFONT[{rCHARSET2, rCODE, rLINE1}];
-        rFG2   <= rFG;
-        rWIN2  <= rWIN1;
-        rDE2   <= rDE1;
-        rHS2   <= rHS1;
-        rVS2   <= rVS1;
-        rBITX2 <= rBITX1;
+        rCODEB <= rCODE;
+        rFGB   <= rFG;
+        rWINB  <= rWIN1;
+        rDEB   <= rDE1;
+        rHSB   <= rHS1;
+        rVSB   <= rVS1;
+        rBITXB <= rBITX1;
+        rLINEB <= rLINE1;
+
+        rBITS  <= rFONT[{rCHARSET2, rCODEB, rLINEB}];
+        rFG2   <= rFGB;
+        rWIN2  <= rWINB;
+        rDE2   <= rDEB;
+        rHS2   <= rHSB;
+        rVS2   <= rVSB;
+        rBITX2 <= rBITXB;
 
         rBORDER1 <= iBORDER;
         rBORDER2 <= rBORDER1;

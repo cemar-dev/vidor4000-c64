@@ -10,9 +10,9 @@
  * I/O presente:
  *   VIC   registri, raster ($D011/$D012), interrupt raster ($D019/$D01A)
  *   RAM colore
- *   CIA1  porte (nessun tasto premuto), timer A con interrupt
+ *   CIA1  porte con matrice della tastiera, timer A con interrupt
  *   CIA2  porte
- * Mancano: SID, tastiera, timer B, bus seriale.
+ * RESTORE genera l'NMI. Mancano: SID, timer B, bus seriale.
  */
 module C64_CORE
 #(
@@ -21,6 +21,10 @@ module C64_CORE
 (
     input             iCLK,
     input             iRESET,       // tiene ferma la CPU
+
+    // tastiera: 8 byte, uno per colonna (PA), bit = riga (PB)
+    input      [63:0] iKEYS,
+    input             iRESTORE,
 
     // caricamento delle ROM (con la CPU ferma)
     input             iROM_WR,
@@ -127,7 +131,7 @@ module C64_CORE
         .iENABLE (rENABLE),
         .iRESET  (iRESET | wCPU_RESET),
         .iIRQ_n  (~wIRQ),
-        .iNMI_n  (1'b1),
+        .iNMI_n  (~iRESTORE),
         .iDATA   (wDIN),
         .oDATA   (wDOUT),
         .oADDR   (wADDR),
@@ -362,6 +366,28 @@ module C64_CORE
 
     reg [7:0] wVIC_Q, wCIA1_Q, wCIA2_Q;
 
+    // matrice della tastiera: un tasto premuto unisce una linea di PA
+    // e una di PB; le linee sono attive basse
+    wire [7:0] wPA_OUT = rPRA1 | ~rDDRA1;
+    wire [7:0] wPB_OUT = rPRB1 | ~rDDRB1;
+    reg  [7:0] wPA_IN, wPB_IN;
+    integer    k;
+
+    always @*
+    begin
+        wPA_IN = wPA_OUT;
+        wPB_IN = wPB_OUT;
+
+        for (k = 0; k < 8; k = k + 1)
+        begin
+            if (!wPA_OUT[k])
+                wPB_IN = wPB_IN & ~iKEYS[8*k +: 8];
+
+            if ((iKEYS[8*k +: 8] & ~wPB_OUT) != 8'd0)
+                wPA_IN[k] = 1'b0;
+        end
+    end
+
     always @*
     begin
         case (wADDR[5:0])
@@ -372,8 +398,8 @@ module C64_CORE
         endcase
 
         case (wADDR[3:0])
-            4'h0:    wCIA1_Q = rPRA1 | ~rDDRA1;
-            4'h1:    wCIA1_Q = 8'hFF;              // nessun tasto
+            4'h0:    wCIA1_Q = wPA_IN;
+            4'h1:    wCIA1_Q = wPB_IN;
             4'h2:    wCIA1_Q = rDDRA1;
             4'h3:    wCIA1_Q = rDDRB1;
             4'h4:    wCIA1_Q = rTA[7:0];

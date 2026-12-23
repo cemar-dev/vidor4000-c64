@@ -169,7 +169,7 @@ assign bMKR_D[2] = wTEST_FAIL;
 
 // ============================================================
 // C64: ROM dal SAM D21 (seriale su D14), poi parte la CPU
-// D3 = ROM caricate. D4, D5, D8-D10 restano liberi per la
+// Sulla stessa seriale arriva poi la tastiera. D3 = ROM caricate. D4, D5, D8-D10 restano liberi per la
 // MKR MEM Shield (microSD)
 // ============================================================
 
@@ -193,6 +193,8 @@ wire        wROM_WR;
 wire [14:0] wROM_ADDR;
 wire [7:0]  wROM_DATA;
 wire        wROM_LOADED;
+wire        wRX_VALID;
+wire [7:0]  wRX_BYTE;
 
 ROM_LOADER LOADER_inst
 (
@@ -202,7 +204,24 @@ ROM_LOADER LOADER_inst
     .oWR     (wROM_WR),
     .oADDR   (wROM_ADDR),
     .oDATA   (wROM_DATA),
-    .oLOADED (wROM_LOADED)
+    .oLOADED (wROM_LOADED),
+    .oVALID  (wRX_VALID),
+    .oBYTE   (wRX_BYTE)
+);
+
+wire [63:0] wKEYS;
+wire        wRESTORE;
+wire        wC64_RESET;
+
+KEYBOARD KEYBOARD_inst
+(
+    .iCLK       (wCLK24),
+    .iRESET     (rCPU_RESET_PIPE[3]),
+    .iVALID     (wRX_VALID),
+    .iBYTE      (wRX_BYTE),
+    .oMATRIX    (wKEYS),
+    .oRESTORE   (wRESTORE),
+    .oC64_RESET (wC64_RESET)
 );
 
 assign bMKR_D[3] = wROM_LOADED;
@@ -216,7 +235,10 @@ wire       wCHARSET;
 C64_CORE CORE_inst
 (
     .iCLK       (wCLK24),
-    .iRESET     (rCPU_RESET_PIPE[3] | ~rRAM_FREE[1] | ~wROM_LOADED),
+    .iRESET     (rCPU_RESET_PIPE[3] | ~rRAM_FREE[1] | ~wROM_LOADED |
+                 wC64_RESET),
+    .iKEYS      (wKEYS),
+    .iRESTORE   (wRESTORE),
     .iROM_WR    (wROM_WR),
     .iROM_ADDR  (wROM_ADDR),
     .iROM_DATA  (wROM_DATA),

@@ -14,7 +14,9 @@ module ROM_LOADER
     output reg        oWR,
     output reg [14:0] oADDR,
     output reg [7:0]  oDATA,
-    output reg        oLOADED
+    output reg        oLOADED,
+    output            oVALID,       // byte che non fa parte delle ROM
+    output     [7:0]  oBYTE
 );
 
     localparam [14:0] LAST = 15'd20479;
@@ -71,6 +73,10 @@ module ROM_LOADER
     localparam [1:0] S_MAGIC = 2'd0, S_DATA = 2'd1, S_SUM0 = 2'd2, S_SUM1 = 2'd3;
 
     reg [1:0]  rSTATE;
+
+    assign oVALID = rVALID && (rSTATE == S_MAGIC);
+    assign oBYTE  = rSHIFT;
+
     reg [31:0] rLAST4;
     reg [14:0] rNEXT;
     reg [15:0] rSUM;
