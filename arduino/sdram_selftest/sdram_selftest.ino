@@ -26,6 +26,7 @@ const int PIN_PASSATA = 0;     // pilotati dalla FPGA
 const int PIN_OK = 1;
 const int PIN_ERRORE = 2;
 const int PIN_ROM_OK = 3;
+const int PIN_MOSI_SHIELD = 8;
 
 struct Rom {
   const char *nome;
@@ -51,6 +52,7 @@ bool avviaProgetto() {
 }
 
 bool avviato = false;
+bool d8Libero = false;
 String statoRom = "in attesa";
 
 // controlla che i tre file ci siano e abbiano la dimensione giusta
@@ -131,6 +133,14 @@ void setup() {
   Serial1.begin(115200);   // ROM verso la FPGA (D14), diagnostica da D13
   enableFpgaClock();
   avviato = avviaProgetto();
+
+  // D8 (MOSI della shield) e' anche il piedino nCEO della FPGA: prima di
+  // usarlo si controlla, solo leggendo, che la FPGA non lo tenga basso
+  pinMode(PIN_MOSI_SHIELD, INPUT_PULLUP);
+  delay(10);
+  d8Libero = digitalRead(PIN_MOSI_SHIELD);
+  pinMode(PIN_MOSI_SHIELD, INPUT);
+  if (!d8Libero) statoRom = "D8 occupato dalla FPGA, microSD non usata";
 }
 
 void loop() {
@@ -145,7 +155,7 @@ void loop() {
   // se l'invio non riesce (per esempio manca la scheda) riprova
   static bool inviate = false;
   static unsigned long ultimoTentativo = 0;
-  if (avviato && !inviate && millis() - ultimoTentativo >= 2000) {
+  if (avviato && d8Libero && !inviate && millis() - ultimoTentativo >= 2000) {
     inviate = inviaRom();
     ultimoTentativo = millis();
   }
@@ -171,6 +181,7 @@ void loop() {
     if (!avviato) Serial.print("(JTAG non risponde) ");
     Serial.print("SDRAM ");
     Serial.print(errore ? "ERRORE" : ok ? "OK" : "in attesa");
+    Serial.print(d8Libero ? "  D8 libero" : "  D8 BASSO");
     Serial.print("  ROM: ");
     Serial.println(statoRom);
   }
