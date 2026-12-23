@@ -71,6 +71,7 @@ set_global_assignment -name VHDL_FILE ../../../ip/T65/T65.vhd
 set_global_assignment -name VHDL_FILE ../rtl/CPU_6510.vhd
 set_global_assignment -name VERILOG_FILE ../rtl/C64_CORE.v
 set_global_assignment -name VERILOG_FILE ../rtl/ROM_LOADER.v
+set_global_assignment -name VERILOG_FILE ../rtl/KEYBOARD.v
 set_global_assignment -name SEARCH_PATH ../rtl
 
 # HDMI
