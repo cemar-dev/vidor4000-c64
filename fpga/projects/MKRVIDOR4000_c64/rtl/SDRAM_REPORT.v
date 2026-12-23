@@ -19,13 +19,21 @@ module SDRAM_REPORT
     input      [15:0] iERR_GOT,
     input      [15:0] iERR_AGAIN,
     input      [31:0] iFIRST_ERRORS,
-    output reg        oTX
+    input             iHOLD,       // 1 = seriale occupata (altro clock)
+    output reg        oTX,
+    output            oBUSY
 );
 
     localparam [5:0] LAST = 6'd59;
 
     reg        rTOGGLE;
     reg        rBUSY;
+    reg [1:0]  rHOLD;
+
+    assign oBUSY = rBUSY;
+
+    always @(posedge iCLK)
+        rHOLD <= {rHOLD[0], iHOLD};
     reg [5:0]  rINDEX;
     reg [3:0]  rBIT;
     reg [9:0]  rCOUNT;
@@ -125,7 +133,7 @@ module SDRAM_REPORT
         begin
             oTX <= 1'b1;
 
-            if (iTOGGLE != rTOGGLE)
+            if (iTOGGLE != rTOGGLE && !rHOLD[1])
             begin
                 rTOGGLE <= iTOGGLE;
                 rBUSY   <= 1'b1;
