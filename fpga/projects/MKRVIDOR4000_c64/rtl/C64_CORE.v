@@ -26,6 +26,14 @@ module C64_CORE
     input      [63:0] iKEYS,
     input             iRESTORE,
 
+    // accesso dall'esterno, a CPU ferma (menu e caricamento programmi)
+    input             iPAUSE,
+    input             iDMA_WR,
+    input             iDMA_VIDEO,   // 1 = solo video, 0 = RAM
+    input      [15:0] iDMA_ADDR,
+    input      [7:0]  iDMA_DATA,
+    input             iREDRAW,      // ricopia RAM $0400 e colori sul video
+
     // caricamento delle ROM (con la CPU ferma)
     input             iROM_WR,
     input      [14:0] iROM_ADDR,    // 0 BASIC, 8192 KERNAL, 16384 caratteri
@@ -64,6 +72,18 @@ module C64_CORE
     wire [7:0]  wDOUT;
     wire        wWE;
     wire [7:0]  wPORT;
+
+    // la CPU si ferma a fine ciclo, quando la RAM ha risposto
+    reg  rPARKED;
+    reg  rDMA_BUSY;                 // richiesta RAM del DMA in corso
+    reg  [7:0] rDMA_Q;
+    reg  [3:0] rCOL_Q;              // uscita della RAM colore
+    reg        rDW;                 // scrittura in RAM in attesa
+    reg        rREDRAWING;
+    reg  [1:0] rSTEP;
+    reg  [9:0] rINDEX, rDMA_ADDR;
+    reg  [7:0] rDMA_DATA;
+    reg        oDMA_SCREEN, oDMA_COLOR;
     wire [7:0]  wDIN;
 
     always @(posedge iCLK)
@@ -74,6 +94,7 @@ module C64_CORE
         begin
             rDIV    <= 8'd0;
             rENABLE <= 1'b0;
+            rPARKED <= 1'b0;
         end
         else
         begin
@@ -81,6 +102,15 @@ module C64_CORE
 
             if (rDIV != CPU_DIV - 1)
                 rDIV <= rDIV + 1'b1;
+            else if (iPAUSE || rDMA_BUSY || rDW || rREDRAWING)
+                rPARKED <= 1'b1;
+            else if (rPARKED)
+            begin
+                // si riparte un po' indietro: le uscite di ROM e RAM
+                // colore hanno il tempo di tornare all'indirizzo CPU
+                rPARKED <= 1'b0;
+                rDIV    <= 8'd3;
+            end
             else if (!wPENDING)
             begin
                 rDIV    <= 8'd0;
@@ -100,8 +130,92 @@ module C64_CORE
         // nuovo caricamento delle ROM non lascia richieste a meta'
         if (wPENDING && rACK[1] == oM_TOGGLE)
         begin
-            rSEEN  <= oM_TOGGLE;
-            rRAM_Q <= iM_DATA;
+            rSEEN <= oM_TOGGLE;
+
+            if (rDMA_BUSY)
+                rDMA_Q <= iM_DATA;
+            else
+                rRAM_Q <= iM_DATA;
+        end
+
+        // ------------------------------------------------------
+        // DMA: solo a CPU parcheggiata
+        // ------------------------------------------------------
+        oDMA_SCREEN <= 1'b0;
+        oDMA_COLOR  <= 1'b0;
+
+        if (iRESET)
+        begin
+            rDW        <= 1'b0;
+            rREDRAWING <= 1'b0;
+            rDMA_BUSY  <= 1'b0;
+        end
+        else
+        begin
+            if (iDMA_WR && !iDMA_VIDEO)
+                rDW <= 1'b1;
+
+            if (iDMA_WR && iDMA_VIDEO)          // menu: solo sul video
+            begin
+                oDMA_SCREEN <= !iDMA_ADDR[11];
+                oDMA_COLOR  <= iDMA_ADDR[11];
+                rDMA_ADDR   <= iDMA_ADDR[9:0];
+                rDMA_DATA   <= iDMA_DATA;
+            end
+
+            if (iREDRAW)
+            begin
+                rREDRAWING <= 1'b1;
+                rINDEX     <= 10'd0;
+                rSTEP      <= 2'd0;
+            end
+
+            if (rDMA_BUSY)
+            begin
+                if (!wPENDING)
+                begin
+                    rDMA_BUSY <= 1'b0;
+
+                    if (rREDRAWING)             // carattere letto
+                    begin
+                        oDMA_SCREEN <= 1'b1;
+                        rDMA_ADDR   <= rINDEX;
+                        rDMA_DATA   <= rDMA_Q;
+                        rSTEP       <= 2'd1;
+                    end
+                end
+            end
+            else if (rREDRAWING && rSTEP == 2'd1)
+            begin
+                oDMA_COLOR <= 1'b1;             // poi il suo colore
+                rDMA_DATA  <= {4'd0, rCOL_Q};
+                rSTEP      <= 2'd2;
+            end
+            else if (rREDRAWING && rSTEP == 2'd2)
+            begin
+                rSTEP  <= 2'd0;
+                rINDEX <= rINDEX + 1'b1;
+
+                if (rINDEX == 10'd1023)
+                    rREDRAWING <= 1'b0;
+            end
+            else if (rPARKED && !wPENDING && (rDW || rREDRAWING))
+            begin
+                oM_TOGGLE <= ~oM_TOGGLE;
+                oM_WRITE  <= rDW;
+                oM_ADDR   <= rDW ? iDMA_ADDR : {6'b000001, rINDEX};
+                oM_DATA   <= iDMA_DATA;
+                rDMA_BUSY <= 1'b1;
+                rDW       <= 1'b0;
+
+                // scrivendo in $0400-$07FF si aggiorna anche il video
+                if (rDW && iDMA_ADDR[15:10] == 6'b000001)
+                begin
+                    oDMA_SCREEN <= 1'b1;
+                    rDMA_ADDR   <= iDMA_ADDR[9:0];
+                    rDMA_DATA   <= iDMA_DATA;
+                end
+            end
         end
     end
 
@@ -167,10 +281,13 @@ module C64_CORE
     wire wRUN   = rENABLE && !wCPU_RESET;
     wire wWRITE = wRUN && wWE;
 
-    assign oWR_SCREEN = wWRITE && (wADDR[15:10] == 6'b000001);
-    assign oWR_COLOR  = wWRITE && wSEL_COL;
-    assign oWR_ADDR   = wADDR[9:0];
-    assign oWR_DATA   = wDOUT;
+    wire wDMA_VIC = oDMA_SCREEN || oDMA_COLOR;
+
+    assign oWR_SCREEN = oDMA_SCREEN ||
+                        (wWRITE && (wADDR[15:10] == 6'b000001));
+    assign oWR_COLOR  = oDMA_COLOR || (wWRITE && wSEL_COL);
+    assign oWR_ADDR   = wDMA_VIC ? rDMA_ADDR : wADDR[9:0];
+    assign oWR_DATA   = wDMA_VIC ? rDMA_DATA : wDOUT;
 
     // ------------------------------------------------------------
     // ROM e RAM colore
@@ -181,7 +298,6 @@ module C64_CORE
     reg [3:0] rCOL [0:1023];
     reg [7:0] rVREG [0:63];
     reg [7:0] rBAS_Q, rKER_Q, rCHR_Q, rVREG_Q;
-    reg [3:0] rCOL_Q;
 
     always @(posedge iCLK)
     begin
@@ -212,7 +328,7 @@ module C64_CORE
         if (wWRITE && wSEL_COL)
             rCOL[wADDR[9:0]] <= wDOUT[3:0];
 
-        rCOL_Q <= rCOL[wADDR[9:0]];
+        rCOL_Q <= rCOL[rREDRAWING ? rINDEX : wADDR[9:0]];
     end
 
     always @(posedge iCLK)

@@ -212,6 +212,10 @@ ROM_LOADER LOADER_inst
 wire [63:0] wKEYS;
 wire        wRESTORE;
 wire        wC64_RESET;
+wire        wPAUSE;
+wire        wDMA_WR, wDMA_VIDEO, wREDRAW;
+wire [15:0] wDMA_ADDR;
+wire [7:0]  wDMA_DATA;
 
 KEYBOARD KEYBOARD_inst
 (
@@ -221,7 +225,13 @@ KEYBOARD KEYBOARD_inst
     .iBYTE      (wRX_BYTE),
     .oMATRIX    (wKEYS),
     .oRESTORE   (wRESTORE),
-    .oC64_RESET (wC64_RESET)
+    .oC64_RESET (wC64_RESET),
+    .oPAUSE     (wPAUSE),
+    .oWR        (wDMA_WR),
+    .oVIDEO     (wDMA_VIDEO),
+    .oADDR      (wDMA_ADDR),
+    .oDATA      (wDMA_DATA),
+    .oREDRAW    (wREDRAW)
 );
 
 assign bMKR_D[3] = wROM_LOADED;
@@ -239,6 +249,12 @@ C64_CORE CORE_inst
                  wC64_RESET),
     .iKEYS      (wKEYS),
     .iRESTORE   (wRESTORE),
+    .iPAUSE     (wPAUSE),
+    .iDMA_WR    (wDMA_WR),
+    .iDMA_VIDEO (wDMA_VIDEO),
+    .iDMA_ADDR  (wDMA_ADDR),
+    .iDMA_DATA  (wDMA_DATA),
+    .iREDRAW    (wREDRAW),
     .iROM_WR    (wROM_WR),
     .iROM_ADDR  (wROM_ADDR),
     .iROM_DATA  (wROM_DATA),
@@ -361,9 +377,10 @@ VIC_TEXT VIC_inst
     .iWR_COLOR  (wWR_COLOR),
     .iWR_ADDR   (wWR_ADDR),
     .iWR_DATA   (wWR_DATA),
-    .iBORDER    (wBORDER),
-    .iBACK      (wBACK),
-    .iCHARSET   (wCHARSET),
+    // a CPU ferma (menu) colori e caratteri sono quelli di partenza
+    .iBORDER    (wPAUSE ? 4'd14 : wBORDER),
+    .iBACK      (wPAUSE ? 4'd6 : wBACK),
+    .iCHARSET   (wCHARSET & ~wPAUSE),
     .iFONT_WR   (wROM_WR && wROM_ADDR[14:12] == 3'b100),
     .iFONT_ADDR (wROM_ADDR[11:0]),
     .iFONT_DATA (wROM_DATA),
