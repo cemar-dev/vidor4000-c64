@@ -145,10 +145,6 @@ wire        wM_TOGGLE, wM_WRITE, wM_ACK;
 wire [15:0] wM_ADDR;
 wire [7:0]  wM_WDATA, wM_RDATA;
 
-wire wREPORT_TX;
-wire wREPORT_BUSY;
-wire wCPU_TX;
-wire wCPU_LINE;
 
 SDRAM_REPORT REPORT_inst
 (
@@ -162,9 +158,9 @@ SDRAM_REPORT REPORT_inst
     .iERR_GOT  (wTEST_ERR_GOT),
     .iERR_AGAIN    (wTEST_ERR_AGAIN),
     .iFIRST_ERRORS (wTEST_FIRST_ERRORS),
-    .iHOLD     (wCPU_LINE),
-    .oTX       (wREPORT_TX),
-    .oBUSY     (wREPORT_BUSY)
+    .iHOLD     (1'b0),
+    .oTX       (bMKR_D[13]),
+    .oBUSY     ()
 );
 
 assign bMKR_D[0] = wTEST_TOGGLE;
@@ -172,9 +168,9 @@ assign bMKR_D[1] = wTEST_PASS;
 assign bMKR_D[2] = wTEST_FAIL;
 
 // ============================================================
-// CPU 6510 DI PROVA (1 MHz, clock a 24 MHz)
-// Esito su D3 (passata), D4 (OK), D5 (errore)
-// Seriale condivisa con la SDRAM su D13
+// C64: ROM dal SAM D21 (seriale su D14), poi parte la CPU
+// D3 = ROM caricate. D4, D5, D8-D10 restano liberi per la
+// MKR MEM Shield (microSD)
 // ============================================================
 
 reg [3:0] rCPU_RESET_PIPE;
@@ -187,34 +183,50 @@ begin
         rCPU_RESET_PIPE <= {rCPU_RESET_PIPE[2:0], 1'b0};
 end
 
-// la CPU aspetta che la SDRAM sia stata provata
+// la CPU aspetta anche la prova della SDRAM
 reg [1:0] rRAM_FREE;
 
 always @(posedge wCLK24)
     rRAM_FREE <= {rRAM_FREE[0], wTEST_TOGGLE};
 
+wire        wROM_WR;
+wire [14:0] wROM_ADDR;
+wire [7:0]  wROM_DATA;
+wire        wROM_LOADED;
+
+ROM_LOADER LOADER_inst
+(
+    .iCLK    (wCLK24),
+    .iRESET  (rCPU_RESET_PIPE[3]),
+    .iRX     (bMKR_D[14]),
+    .oWR     (wROM_WR),
+    .oADDR   (wROM_ADDR),
+    .oDATA   (wROM_DATA),
+    .oLOADED (wROM_LOADED)
+);
+
+assign bMKR_D[3] = wROM_LOADED;
+
 wire       wWR_SCREEN, wWR_COLOR;
 wire [9:0] wWR_ADDR;
 wire [7:0] wWR_DATA;
 wire [3:0] wBORDER, wBACK;
+wire       wCHARSET;
 
-C64_CPU_TEST CPU_TEST_inst
+C64_CORE CORE_inst
 (
-    .iCLK    (wCLK24),
-    .iRESET  (rCPU_RESET_PIPE[3] | ~rRAM_FREE[1]),
-    .iHOLD   (wREPORT_BUSY),
-    .oLINE   (wCPU_LINE),
-    .oTOGGLE (bMKR_D[3]),
-    .oPASS   (bMKR_D[4]),
-    .oFAIL   (bMKR_D[5]),
-    .oTX     (wCPU_TX),
-    .iSDRAM     ({wTEST_TOGGLE, wTEST_FAIL, wTEST_PASS}),
+    .iCLK       (wCLK24),
+    .iRESET     (rCPU_RESET_PIPE[3] | ~rRAM_FREE[1] | ~wROM_LOADED),
+    .iROM_WR    (wROM_WR),
+    .iROM_ADDR  (wROM_ADDR),
+    .iROM_DATA  (wROM_DATA),
     .oWR_SCREEN (wWR_SCREEN),
     .oWR_COLOR  (wWR_COLOR),
     .oWR_ADDR   (wWR_ADDR),
     .oWR_DATA   (wWR_DATA),
     .oBORDER    (wBORDER),
     .oBACK      (wBACK),
+    .oCHARSET   (wCHARSET),
     .oM_TOGGLE  (wM_TOGGLE),
     .oM_WRITE   (wM_WRITE),
     .oM_ADDR    (wM_ADDR),
@@ -222,9 +234,6 @@ C64_CPU_TEST CPU_TEST_inst
     .iM_ACK     (wM_ACK),
     .iM_DATA    (wM_RDATA)
 );
-
-// le due linee a riposo valgono 1
-assign bMKR_D[13] = wREPORT_TX & wCPU_TX;
 
 // ============================================================
 // SDRAM CONTROLLER
@@ -332,6 +341,10 @@ VIC_TEXT VIC_inst
     .iWR_DATA   (wWR_DATA),
     .iBORDER    (wBORDER),
     .iBACK      (wBACK),
+    .iCHARSET   (wCHARSET),
+    .iFONT_WR   (wROM_WR && wROM_ADDR[14:12] == 3'b100),
+    .iFONT_ADDR (wROM_ADDR[11:0]),
+    .iFONT_DATA (wROM_DATA),
     .iCLK   (wCLK_PIXEL),
     .iRESET (rVIDEO_RESET_PIPE[3]),
     .oRED   (wRED),

@@ -1,7 +1,7 @@
 /*
  * VIC-II, prima versione: modo testo 40x25 su 720x576 a 50 Hz.
  * Ogni punto del C64 occupa 2x2 pixel. Tiene una copia della RAM video
- * ($0400) e della RAM colore ($D800), scritte dalla CPU.
+ * ($0400), della RAM colore ($D800) e della ROM caratteri.
  */
 module VIC_TEXT
 (
@@ -13,6 +13,10 @@ module VIC_TEXT
     input      [7:0] iWR_DATA,
     input      [3:0] iBORDER,
     input      [3:0] iBACK,
+    input            iCHARSET,     // $D018 bit 1
+    input            iFONT_WR,     // caricamento caratteri
+    input     [11:0] iFONT_ADDR,
+    input      [7:0] iFONT_DATA,
 
     // lato video (27 MHz)
     input            iCLK,
@@ -54,9 +58,7 @@ module VIC_TEXT
 
     reg [7:0] rSCREEN [0:1023];
     reg [3:0] rCOLOR  [0:1023];
-    reg [7:0] rFONT   [0:1023];
-
-    initial $readmemh("charset.hex", rFONT);
+    reg [7:0] rFONT   [0:4095];
 
     // schermo vuoto finche' la CPU non parte
     integer n;
@@ -71,6 +73,9 @@ module VIC_TEXT
 
         if (iWR_COLOR)
             rCOLOR[iWR_ADDR] <= iWR_DATA[3:0];
+
+        if (iFONT_WR)
+            rFONT[iFONT_ADDR] <= iFONT_DATA;
     end
 
     // stadio 1: codice e colore del carattere
@@ -82,11 +87,12 @@ module VIC_TEXT
     // stadio 2: riga del carattere
     reg [7:0] rBITS;
     reg [3:0] rFG2;
-    reg       rINV, rWIN2, rDE2, rHS2, rVS2;
+    reg       rWIN2, rDE2, rHS2, rVS2;
     reg [2:0] rBITX2;
 
     // colori scritti dalla CPU, risincronizzati
     reg [3:0] rBORDER1, rBORDER2, rBACK1, rBACK2;
+    reg       rCHARSET1, rCHARSET2;
 
     always @(posedge iCLK)
     begin
@@ -99,8 +105,7 @@ module VIC_TEXT
         rBITX1 <= wPX[3:1];
         rLINE1 <= wPY[3:1];
 
-        rBITS  <= rFONT[{rCODE[6:0], rLINE1}];
-        rINV   <= rCODE[7];
+        rBITS  <= rFONT[{rCHARSET2, rCODE, rLINE1}];
         rFG2   <= rFG;
         rWIN2  <= rWIN1;
         rDE2   <= rDE1;
@@ -112,9 +117,11 @@ module VIC_TEXT
         rBORDER2 <= rBORDER1;
         rBACK1   <= iBACK;
         rBACK2   <= rBACK1;
+        rCHARSET1 <= iCHARSET;
+        rCHARSET2 <= rCHARSET1;
     end
 
-    wire       wDOT = rBITS[3'd7 - rBITX2] ^ rINV;
+    wire       wDOT = rBITS[3'd7 - rBITX2];
     wire [3:0] wINDEX = !rWIN2 ? rBORDER2 : wDOT ? rFG2 : rBACK2;
 
     // palette del C64 (valori di Pepto)

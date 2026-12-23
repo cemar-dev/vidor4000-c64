@@ -1,0 +1,406 @@
+/*
+ * Cuore del C64 (24 MHz): CPU 6510, mappa di memoria, ROM e il minimo
+ * di I/O che serve al KERNAL per partire.
+ *
+ * $0000-$FFFF  64 KB di RAM nella SDRAM (le scritture vanno sempre li')
+ * $A000-$BFFF  BASIC
+ * $D000-$DFFF  I/O oppure ROM caratteri
+ * $E000-$FFFF  KERNAL
+ *
+ * I/O presente:
+ *   VIC   registri, raster ($D011/$D012), interrupt raster ($D019/$D01A)
+ *   RAM colore
+ *   CIA1  porte (nessun tasto premuto), timer A con interrupt
+ *   CIA2  porte
+ * Mancano: SID, tastiera, timer B, bus seriale.
+ */
+module C64_CORE
+#(
+    parameter CPU_DIV = 24          // 24 MHz / 24 = 1 MHz
+)
+(
+    input             iCLK,
+    input             iRESET,       // tiene ferma la CPU
+
+    // caricamento delle ROM (con la CPU ferma)
+    input             iROM_WR,
+    input      [14:0] iROM_ADDR,    // 0 BASIC, 8192 KERNAL, 16384 caratteri
+    input      [7:0]  iROM_DATA,
+
+    // verso il VIC
+    output            oWR_SCREEN,
+    output            oWR_COLOR,
+    output     [9:0]  oWR_ADDR,
+    output     [7:0]  oWR_DATA,
+    output reg [3:0]  oBORDER,
+    output reg [3:0]  oBACK,
+    output reg        oCHARSET,     // 0 = maiuscole, 1 = minuscole
+
+    // RAM del C64 (C64_RAM, altro clock)
+    output reg        oM_TOGGLE,
+    output reg        oM_WRITE,
+    output reg [15:0] oM_ADDR,
+    output reg [7:0]  oM_DATA,
+    input             iM_ACK,
+    input      [7:0]  iM_DATA
+);
+
+    // ------------------------------------------------------------
+    // Ciclo CPU: CPU_DIV clock, di piu' se la RAM non ha risposto
+    // ------------------------------------------------------------
+    reg [7:0] rDIV;
+    reg       rENABLE;
+    reg [1:0] rACK;
+    reg       rSEEN;
+    reg [7:0] rRAM_Q;
+
+    wire        wPENDING = (oM_TOGGLE != rSEEN);
+    wire        wRAM_ACCESS;
+    wire [15:0] wADDR;
+    wire [7:0]  wDOUT;
+    wire        wWE;
+    wire [7:0]  wPORT;
+    wire [7:0]  wDIN;
+
+    always @(posedge iCLK)
+    begin
+        rACK <= {rACK[0], iM_ACK};
+
+        if (iRESET)
+        begin
+            rDIV    <= 8'd0;
+            rENABLE <= 1'b0;
+        end
+        else
+        begin
+            rENABLE <= 1'b0;
+
+            if (rDIV != CPU_DIV - 1)
+                rDIV <= rDIV + 1'b1;
+            else if (!wPENDING)
+            begin
+                rDIV    <= 8'd0;
+                rENABLE <= 1'b1;
+            end
+
+            if (rDIV == 8'd2 && wRAM_ACCESS && !wPENDING)
+            begin
+                oM_TOGGLE <= ~oM_TOGGLE;
+                oM_WRITE  <= wWE;
+                oM_ADDR   <= wADDR;
+                oM_DATA   <= wDOUT;
+            end
+        end
+
+        // la risposta si raccoglie anche con la CPU ferma, cosi' un
+        // nuovo caricamento delle ROM non lascia richieste a meta'
+        if (wPENDING && rACK[1] == oM_TOGGLE)
+        begin
+            rSEEN  <= oM_TOGGLE;
+            rRAM_Q <= iM_DATA;
+        end
+    end
+
+    initial
+    begin
+        oM_TOGGLE = 1'b0;
+        rSEEN     = 1'b0;
+    end
+
+    // tiene la CPU in reset per qualche ciclo anche dopo il rilascio
+    reg [3:0] rHOLD = 4'd0;
+    wire      wCPU_RESET = (rHOLD != 4'd8);
+
+    always @(posedge iCLK)
+    begin
+        if (iRESET)
+            rHOLD <= 4'd0;
+        else if (rENABLE && wCPU_RESET)
+            rHOLD <= rHOLD + 1'b1;
+    end
+
+    wire wIRQ;
+
+    CPU_6510 cpu_inst
+    (
+        .iCLK    (iCLK),
+        .iENABLE (rENABLE),
+        .iRESET  (iRESET | wCPU_RESET),
+        .iIRQ_n  (~wIRQ),
+        .iNMI_n  (1'b1),
+        .iDATA   (wDIN),
+        .oDATA   (wDOUT),
+        .oADDR   (wADDR),
+        .oWE     (wWE),
+        .iPORT   (8'h37),
+        .oPORT   (wPORT)
+    );
+
+    // ------------------------------------------------------------
+    // Mappa di memoria (senza cartuccia)
+    // ------------------------------------------------------------
+    wire wLORAM  = wPORT[0];
+    wire wHIRAM  = wPORT[1];
+    wire wCHAREN = wPORT[2];
+
+    wire wD_PAGE  = (wADDR[15:12] == 4'hD) && (wHIRAM || wLORAM);
+    wire wSEL_IOA = wD_PAGE && wCHAREN;
+    wire wSEL_CHR = wD_PAGE && !wCHAREN;
+    wire wSEL_BAS = (wADDR[15:13] == 3'b101) && wLORAM && wHIRAM;
+    wire wSEL_KER = (wADDR[15:13] == 3'b111) && wHIRAM;
+    wire wSEL_CPU = (wADDR[15:1] == 15'd0);
+    wire wSEL_RAM = !(wSEL_IOA || wSEL_CHR || wSEL_BAS || wSEL_KER);
+
+    assign wRAM_ACCESS = !wCPU_RESET && !wSEL_CPU &&
+                         (wWE ? !wSEL_IOA : wSEL_RAM);
+
+    wire wSEL_VIC  = wSEL_IOA && (wADDR[11:10] == 2'b00);   // $D000
+    wire wSEL_SID  = wSEL_IOA && (wADDR[11:10] == 2'b01);   // $D400
+    wire wSEL_COL  = wSEL_IOA && (wADDR[11:10] == 2'b10);   // $D800
+    wire wSEL_CIA1 = wSEL_IOA && (wADDR[11:8] == 4'hC);
+    wire wSEL_CIA2 = wSEL_IOA && (wADDR[11:8] == 4'hD);
+
+    wire wRUN   = rENABLE && !wCPU_RESET;
+    wire wWRITE = wRUN && wWE;
+
+    assign oWR_SCREEN = wWRITE && (wADDR[15:10] == 6'b000001);
+    assign oWR_COLOR  = wWRITE && wSEL_COL;
+    assign oWR_ADDR   = wADDR[9:0];
+    assign oWR_DATA   = wDOUT;
+
+    // ------------------------------------------------------------
+    // ROM e RAM colore
+    // ------------------------------------------------------------
+    reg [7:0] rBAS [0:8191];
+    reg [7:0] rKER [0:8191];
+    reg [7:0] rCHR [0:4095];
+    reg [3:0] rCOL [0:1023];
+    reg [7:0] rVREG [0:63];
+    reg [7:0] rBAS_Q, rKER_Q, rCHR_Q, rVREG_Q;
+    reg [3:0] rCOL_Q;
+
+    always @(posedge iCLK)
+    begin
+        if (iROM_WR && iROM_ADDR[14:13] == 2'b00)
+            rBAS[iROM_ADDR[12:0]] <= iROM_DATA;
+
+        rBAS_Q <= rBAS[wADDR[12:0]];
+    end
+
+    always @(posedge iCLK)
+    begin
+        if (iROM_WR && iROM_ADDR[14:13] == 2'b01)
+            rKER[iROM_ADDR[12:0]] <= iROM_DATA;
+
+        rKER_Q <= rKER[wADDR[12:0]];
+    end
+
+    always @(posedge iCLK)
+    begin
+        if (iROM_WR && iROM_ADDR[14:12] == 3'b100)
+            rCHR[iROM_ADDR[11:0]] <= iROM_DATA;
+
+        rCHR_Q <= rCHR[wADDR[11:0]];
+    end
+
+    always @(posedge iCLK)
+    begin
+        if (wWRITE && wSEL_COL)
+            rCOL[wADDR[9:0]] <= wDOUT[3:0];
+
+        rCOL_Q <= rCOL[wADDR[9:0]];
+    end
+
+    always @(posedge iCLK)
+    begin
+        if (wWRITE && wSEL_VIC)
+            rVREG[wADDR[5:0]] <= wDOUT;
+
+        rVREG_Q <= rVREG[wADDR[5:0]];
+    end
+
+    // ------------------------------------------------------------
+    // VIC: raster PAL (312 righe da 63 cicli) e interrupt raster
+    // ------------------------------------------------------------
+    reg [5:0] rCYCLE;
+    reg [8:0] rRASTER;
+    reg [8:0] rCOMPARE;
+    reg       rRFLAG, rRMASK;
+
+    wire       wLINE_END = (rCYCLE == 6'd62);
+    wire [8:0] wNEXT     = (rRASTER == 9'd311) ? 9'd0 : rRASTER + 1'b1;
+
+    always @(posedge iCLK)
+    begin
+        if (iRESET)
+        begin
+            rCYCLE   <= 6'd0;
+            rRASTER  <= 9'd0;
+            rCOMPARE <= 9'd0;
+            rRFLAG   <= 1'b0;
+            rRMASK   <= 1'b0;
+            oBORDER  <= 4'd0;
+            oBACK    <= 4'd0;
+            oCHARSET <= 1'b0;
+        end
+        else if (rENABLE)
+        begin
+            rCYCLE <= wLINE_END ? 6'd0 : rCYCLE + 1'b1;
+
+            if (wWE && wSEL_VIC)
+            begin
+                case (wADDR[5:0])
+                    6'h11: rCOMPARE[8]   <= wDOUT[7];
+                    6'h12: rCOMPARE[7:0] <= wDOUT;
+                    6'h18: oCHARSET      <= wDOUT[1];
+                    6'h19: if (wDOUT[0]) rRFLAG <= 1'b0;
+                    6'h1A: rRMASK        <= wDOUT[0];
+                    6'h20: oBORDER       <= wDOUT[3:0];
+                    6'h21: oBACK         <= wDOUT[3:0];
+                    default: ;
+                endcase
+            end
+
+            if (wLINE_END)
+            begin
+                rRASTER <= wNEXT;
+
+                if (wNEXT == rCOMPARE)
+                    rRFLAG <= 1'b1;
+            end
+        end
+    end
+
+    // ------------------------------------------------------------
+    // CIA1 (porte e timer A) e CIA2 (porte)
+    // ------------------------------------------------------------
+    reg [7:0]  rPRA1, rDDRA1, rPRB1, rDDRB1;
+    reg [15:0] rTA, rTA_LATCH;
+    reg        rSTART, rONESHOT, rTAFLAG, rTAMASK;
+    reg [7:0]  rPRA2, rDDRA2, rPRB2, rDDRB2;
+
+    wire wCIA_WR = rENABLE && wWE && wSEL_CIA1;
+    wire wCIA_RD = rENABLE && !wWE && wSEL_CIA1;
+
+    always @(posedge iCLK)
+    begin
+        if (iRESET)
+        begin
+            {rPRA1, rDDRA1, rPRB1, rDDRB1} <= 32'd0;
+            {rPRA2, rDDRA2, rPRB2, rDDRB2} <= 32'd0;
+            rTA       <= 16'hFFFF;
+            rTA_LATCH <= 16'hFFFF;
+            rSTART    <= 1'b0;
+            rONESHOT  <= 1'b0;
+            rTAFLAG   <= 1'b0;
+            rTAMASK   <= 1'b0;
+        end
+        else if (rENABLE)
+        begin
+            // la lettura di ICR azzera la richiesta
+            if (wCIA_RD && wADDR[3:0] == 4'hD)
+                rTAFLAG <= 1'b0;
+
+            if (rSTART)
+            begin
+                if (rTA == 16'd0)
+                begin
+                    rTA     <= rTA_LATCH;
+                    rTAFLAG <= 1'b1;
+
+                    if (rONESHOT)
+                        rSTART <= 1'b0;
+                end
+                else
+                    rTA <= rTA - 1'b1;
+            end
+
+            if (wCIA_WR)
+            begin
+                case (wADDR[3:0])
+                    4'h0: rPRA1  <= wDOUT;
+                    4'h1: rPRB1  <= wDOUT;
+                    4'h2: rDDRA1 <= wDOUT;
+                    4'h3: rDDRB1 <= wDOUT;
+                    4'h4: rTA_LATCH[7:0] <= wDOUT;
+                    4'h5:
+                    begin
+                        rTA_LATCH[15:8] <= wDOUT;
+
+                        if (!rSTART)
+                            rTA <= {wDOUT, rTA_LATCH[7:0]};
+                    end
+                    4'hD:
+                        if (wDOUT[0])
+                            rTAMASK <= wDOUT[7];
+                    4'hE:
+                    begin
+                        rSTART   <= wDOUT[0];
+                        rONESHOT <= wDOUT[3];
+
+                        if (wDOUT[4])
+                            rTA <= rTA_LATCH;
+                    end
+                    default: ;
+                endcase
+            end
+
+            if (wWE && wSEL_CIA2)
+            begin
+                case (wADDR[3:0])
+                    4'h0: rPRA2  <= wDOUT;
+                    4'h1: rPRB2  <= wDOUT;
+                    4'h2: rDDRA2 <= wDOUT;
+                    4'h3: rDDRB2 <= wDOUT;
+                    default: ;
+                endcase
+            end
+        end
+    end
+
+    assign wIRQ = (rTAFLAG && rTAMASK) || (rRFLAG && rRMASK);
+
+    reg [7:0] wVIC_Q, wCIA1_Q, wCIA2_Q;
+
+    always @*
+    begin
+        case (wADDR[5:0])
+            6'h11:   wVIC_Q = {rRASTER[8], rVREG_Q[6:0]};
+            6'h12:   wVIC_Q = rRASTER[7:0];
+            6'h19:   wVIC_Q = {rRFLAG && rRMASK, 6'b111000, rRFLAG};
+            default: wVIC_Q = rVREG_Q;
+        endcase
+
+        case (wADDR[3:0])
+            4'h0:    wCIA1_Q = rPRA1 | ~rDDRA1;
+            4'h1:    wCIA1_Q = 8'hFF;              // nessun tasto
+            4'h2:    wCIA1_Q = rDDRA1;
+            4'h3:    wCIA1_Q = rDDRB1;
+            4'h4:    wCIA1_Q = rTA[7:0];
+            4'h5:    wCIA1_Q = rTA[15:8];
+            4'hD:    wCIA1_Q = {rTAFLAG && rTAMASK, 6'd0, rTAFLAG};
+            4'hE:    wCIA1_Q = {4'd0, rONESHOT, 2'd0, rSTART};
+            default: wCIA1_Q = 8'h00;
+        endcase
+
+        case (wADDR[3:0])
+            4'h0:    wCIA2_Q = {2'b11, rPRA2[5:0] | ~rDDRA2[5:0]};
+            4'h1:    wCIA2_Q = rPRB2 | ~rDDRB2;
+            4'h2:    wCIA2_Q = rDDRA2;
+            4'h3:    wCIA2_Q = rDDRB2;
+            default: wCIA2_Q = 8'h00;
+        endcase
+    end
+
+    assign wDIN =
+        wSEL_RAM  ? rRAM_Q :
+        wSEL_KER  ? rKER_Q :
+        wSEL_BAS  ? rBAS_Q :
+        wSEL_CHR  ? rCHR_Q :
+        wSEL_VIC  ? wVIC_Q :
+        wSEL_SID  ? 8'h00 :
+        wSEL_COL  ? {4'hF, rCOL_Q} :
+        wSEL_CIA1 ? wCIA1_Q :
+        wSEL_CIA2 ? wCIA2_Q : 8'hFF;
+
+endmodule
