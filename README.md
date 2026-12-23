@@ -67,7 +67,7 @@ Montare la MKR MEM Shield sulla Vidor **a scheda spenta**, e solo con questa ver
 
 Aprire il monitor seriale a 115200 baud con fine riga **Nuova riga**: ogni riga inviata viene battuta sulla tastiera del C64, seguita da RETURN. Maiuscole e minuscole producono lo stesso tasto.
 
-I tasti speciali si scrivono tra parentesi graffe: `{stop}` `{restore}` `{reset}` `{clr}` `{home}` `{del}` `{inst}` `{up}` `{down}` `{left}` `{right}` `{f1}` … `{f8}`. La freccia a sinistra è `_`, la freccia in su (potenza) è `^`.
+I tasti speciali si scrivono tra parentesi graffe: `{stop}` `{restore}` `{reset}` `{clr}` `{home}` `{del}` `{inst}` `{up}` `{down}` `{left}` `{right}` `{f1}` … `{f8}`. `{restore}` equivale a RUN/STOP + RESTORE. La freccia a sinistra è `_`, la freccia in su (potenza) è `^`.
 
 Per prova: `PRINT 2+2`
 
