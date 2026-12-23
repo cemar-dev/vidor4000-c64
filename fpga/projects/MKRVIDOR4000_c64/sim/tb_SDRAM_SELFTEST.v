@@ -30,7 +30,7 @@ module tb_SDRAM_SELFTEST;
         .iCLK(clk), .iRESET(reset), .iTOGGLE(toggle), .iERRORS(errors),
         .iBAD_BITS(bad_bits), .iERR_ADDR(err_addr), .iERR_EXP(err_exp),
         .iERR_GOT(err_got), .iERR_AGAIN(err_again),
-        .iFIRST_ERRORS(first_errors), .oTX(tx));
+        .iFIRST_ERRORS(first_errors), .iHOLD(1'b0), .oTX(tx), .oBUSY());
 
     // ricevitore seriale: 4 clock per bit
     reg [8*60-1:0] line = 0;
