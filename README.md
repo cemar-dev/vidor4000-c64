@@ -80,7 +80,7 @@ Il workflow **SDRAM Controller Simulation** prova controller SDRAM, autotest, us
 | `fpga/projects/MKRVIDOR4000_c64/` | progetto Quartus, sorgenti (`rtl/`) e testbench (`sim/`) |
 | `fpga/ip/` | PLL e core T65 |
 | `fpga/constraints/` | pin e vincoli di timing |
-| `tools/` | script per bitstream, caratteri e simulazione |
+| `tools/` | script per bitstream e simulazione |
 
 ## ROM del Commodore 64
 
