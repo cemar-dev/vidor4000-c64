@@ -5,12 +5,14 @@
 //                   alla Vidor con un cavo a Y alimentato. Layout italiano.
 //                   Esc = RUN/STOP, F9 = RUN/STOP+RESTORE, F12 = reset,
 //                   Ctrl sinistro = CTRL, Alt sinistro = tasto Commodore.
+//                   F10 = menu dei programmi (.PRG e .D64 in /c64).
 //                   Serve la libreria "USB Host Library SAMD".
 //                   Il monitor seriale non c'e'. Per ricaricare lo sketch
 //                   premere due volte il tasto reset della scheda.
 //   TASTIERA_USB 0  monitor seriale (115200, fine riga "Nuova riga"):
 //                   {stop} {restore} {reset} {clr} {home} {del} {inst}
 //                   {up} {down} {left} {right} {f1} ... {f8}
+//                   {menu}, poi {up} {down}, Invio carica, {stop} esce
 // app.h e signature.h sono generati dal workflow di compilazione.
 // Vidor*, jtag_host*, libxsvf.h e tap.c vengono da VidorPeripherals (LGPL 2.1).
 
@@ -136,6 +138,285 @@ bool inviaRom() {
 }
 
 // ---------------------------------------------------------------
+// Comandi alla FPGA
+// ---------------------------------------------------------------
+const uint8_t F_RESTORE = 1;
+const uint8_t F_RESET = 2;
+const uint8_t F_FERMA = 4;     // CPU ferma: menu e caricamento
+
+// $A5, 8 byte di matrice, comandi, somma
+void invia(uint64_t tasti, uint8_t comandi) {
+  uint8_t m[11] = { 0xA5 };
+  for (int i = 0; i < 8; i++) m[1 + i] = tasti >> (8 * i);
+  m[9] = comandi;
+  for (int i = 1; i <= 9; i++) m[10] += m[i];
+  Serial1.write(m, sizeof(m));
+}
+
+// $A6 scrive nella RAM del C64, $A7 solo sul video
+void scrivi(uint8_t comando, uint16_t indirizzo, const uint8_t *dati, int n) {
+  while (n > 0) {
+    uint8_t pezzo = n > 255 ? 255 : n;
+    uint8_t testa[4] = { comando, (uint8_t)indirizzo,
+                         (uint8_t)(indirizzo >> 8), pezzo };
+    Serial1.write(testa, sizeof(testa));
+    Serial1.write(dati, pezzo);
+    dati += pezzo;
+    indirizzo += pezzo;
+    n -= pezzo;
+  }
+}
+
+// preme e rilascia un tasto del C64
+void batti(int codice) {
+  invia((uint64_t)1 << codice, 0);
+  delay(35);
+  invia(0, 0);
+  delay(35);
+}
+
+// ---------------------------------------------------------------
+// Menu dei programmi
+// ---------------------------------------------------------------
+enum { M_NIENTE, M_APRI, M_SU, M_GIU, M_SX, M_DX, M_INVIO, M_ESCI };
+
+const int MAX_VOCI = 144;      // quante ne contiene un dischetto
+const int RIGHE = 20;
+
+struct Programma {
+  char nome[17];
+  uint8_t traccia, settore;    // solo dentro un .D64
+};
+
+Programma elenco[MAX_VOCI];
+int quanti = 0, scelto = 0;
+bool menuAperto = false;
+bool nelDisco = false;
+char disco[13];                // nome del .D64 aperto
+volatile int comandoMenu = M_NIENTE;
+
+String percorso(const char *nome) {
+  return String("/c64/") + nome;
+}
+
+bool finisceCon(const char *nome, const char *fine) {
+  int n = strlen(nome), m = strlen(fine);
+  return n > m && strcasecmp(nome + n - m, fine) == 0;
+}
+
+void elencaFile() {
+  quanti = 0;
+  scelto = 0;
+  nelDisco = false;
+  File cartella = SD.open("/c64");
+  if (!cartella) return;
+  while (quanti < MAX_VOCI) {
+    File f = cartella.openNextFile();
+    if (!f) break;
+    if (!f.isDirectory() &&
+        (finisceCon(f.name(), ".PRG") || finisceCon(f.name(), ".D64"))) {
+      strncpy(elenco[quanti].nome, f.name(), 16);
+      elenco[quanti].nome[16] = 0;
+      quanti++;
+    }
+    f.close();
+  }
+  cartella.close();
+}
+
+// dischetto 1541: le tracce esterne hanno piu' settori
+int settoriDi(int traccia) {
+  return traccia <= 17 ? 21 : traccia <= 24 ? 19 : traccia <= 30 ? 18 : 17;
+}
+
+bool leggiSettore(File &f, int traccia, int settore, uint8_t *dati) {
+  if (traccia < 1 || traccia > 40 || settore >= settoriDi(traccia))
+    return false;
+  uint32_t n = settore;
+  for (int t = 1; t < traccia; t++) n += settoriDi(t);
+  return f.seek(n * 256) && f.read(dati, 256) == 256;
+}
+
+void elencaDisco() {
+  quanti = 0;
+  scelto = 0;
+  nelDisco = true;
+  File f = SD.open(percorso(disco).c_str());
+  if (!f) return;
+  uint8_t s[256];
+  int traccia = 18, settore = 1;
+  for (int giro = 0; giro < 19 && leggiSettore(f, traccia, settore, s); giro++) {
+    for (int v = 0; v < 8 && quanti < MAX_VOCI; v++) {
+      const uint8_t *e = s + v * 32;
+      if ((e[2] & 0x87) != 0x82) continue;       // solo file PRG chiusi
+      Programma &p = elenco[quanti++];
+      p.traccia = e[3];
+      p.settore = e[4];
+      int n = 0;
+      while (n < 16 && e[5 + n] != 0xA0) {
+        p.nome[n] = e[5 + n];
+        n++;
+      }
+      p.nome[n] = 0;
+    }
+    if (s[0] == 0) break;
+    traccia = s[0];
+    settore = s[1];
+  }
+  f.close();
+}
+
+// da PETSCII ai codici video
+uint8_t codiceVideo(uint8_t c) {
+  c = toupper(c);
+  if (c >= 'A' && c <= 'Z') return c - 'A' + 1;
+  if (c >= 0x20 && c <= 0x3F) return c;
+  if (c >= 0xC1 && c <= 0xDA) return c - 0x80;
+  if (c == '_') return 0x64;
+  if (c == '~') return 0x2D;
+  return 0x2E;
+}
+
+void rigaVideo(int riga, const char *testo, bool inversa) {
+  uint8_t r[40], colore[40];
+  int n = strlen(testo);
+  for (int i = 0; i < 40; i++) {
+    r[i] = i >= 1 && i - 1 < n ? codiceVideo(testo[i - 1]) : 0x20;
+    if (inversa) r[i] |= 0x80;
+    colore[i] = inversa ? 1 : 14;
+  }
+  scrivi(0xA7, riga * 40, r, 40);
+  scrivi(0xA7, 0x800 + riga * 40, colore, 40);
+}
+
+void disegnaMenu() {
+  int primaVoce = (scelto / RIGHE) * RIGHE;
+  rigaVideo(0, nelDisco ? disco : "PROGRAMMI IN /C64", true);
+  rigaVideo(1, "", false);
+  for (int i = 0; i < RIGHE; i++) {
+    int v = primaVoce + i;
+    const char *nome = v < quanti ? elenco[v].nome : "";
+    if (quanti == 0 && i == 0) nome = "NESSUN PROGRAMMA";
+    rigaVideo(2 + i, nome, v < quanti && v == scelto);
+  }
+  rigaVideo(22, "", false);
+  rigaVideo(23, "FRECCE: SCEGLI   INVIO: CARICA", false);
+  rigaVideo(24, nelDisco ? "ESC: TORNA ALL'ELENCO" : "ESC: CHIUDI", false);
+}
+
+void apriMenu() {
+  menuAperto = true;
+  invia(0, F_FERMA);
+  delay(5);
+  elencaFile();
+  disegnaMenu();
+}
+
+void chiudiMenu() {
+  uint8_t ridisegna = 0xA8;
+  Serial1.write(&ridisegna, 1);  // rimette lo schermo del C64
+  Serial1.flush();
+  delay(50);
+  invia(0, 0);
+  menuAperto = false;
+}
+
+// Riavvia il C64, mette il programma in RAM e, se e' BASIC, da' RUN
+void carica(int voce) {
+  File f = SD.open(percorso(nelDisco ? disco : elenco[voce].nome).c_str());
+  if (!f) return;
+
+  invia(0, F_RESET);
+  delay(100);
+  invia(0, 0);
+  delay(3500);                 // il BASIC si avvia
+  invia(0, F_FERMA);
+  delay(5);
+
+  uint8_t s[256];
+  uint32_t indirizzo = 0, fine = 0;
+  int traccia = elenco[voce].traccia, settore = elenco[voce].settore;
+  bool primo = true;
+
+  for (int giro = 0; giro < 800; giro++) {
+    int inizio = 0, n = 0;
+    if (nelDisco) {
+      // ogni settore: traccia e settore successivi, poi 254 byte
+      if (!leggiSettore(f, traccia, settore, s)) break;
+      inizio = 2;
+      n = s[0] ? 254 : s[1] - 1;
+      traccia = s[0];
+      settore = s[1];
+    } else {
+      n = f.read(s, sizeof(s));
+    }
+    if (primo) {               // i primi due byte dicono dove va
+      if (n < 3) break;
+      indirizzo = s[inizio] | (s[inizio + 1] << 8);
+      fine = indirizzo;
+      inizio += 2;
+      n -= 2;
+      primo = false;
+    }
+    if (n <= 0) break;
+    if (fine + n > 0x10000) n = 0x10000 - fine;
+    scrivi(0xA6, fine, s + inizio, n);
+    fine += n;
+    if (nelDisco ? traccia == 0 : f.available() == 0) break;
+  }
+  f.close();
+
+  bool basic = indirizzo == 0x0801 && fine > indirizzo;
+  if (basic) {
+    // fine del programma: variabili, matrici e stringhe iniziano li'
+    uint8_t p[6] = { (uint8_t)fine, (uint8_t)(fine >> 8),
+                     (uint8_t)fine, (uint8_t)(fine >> 8),
+                     (uint8_t)fine, (uint8_t)(fine >> 8) };
+    scrivi(0xA6, 0x2D, p, 6);
+    scrivi(0xA6, 0xAE, p, 2);
+  }
+  Serial1.flush();
+  delay(5);
+  invia(0, 0);
+  delay(50);
+
+  if (basic) {
+    batti(17);                 // R
+    batti(30);                 // U
+    batti(39);                 // N
+    batti(1);                  // RETURN
+  }
+}
+
+void eseguiMenu(int c) {
+  if (c == M_APRI) {
+    if (!menuAperto) apriMenu();
+    else chiudiMenu();
+    return;
+  }
+  if (!menuAperto) return;
+
+  if (c == M_SU && scelto > 0) scelto--;
+  else if (c == M_GIU && scelto < quanti - 1) scelto++;
+  else if (c == M_SX) scelto = scelto >= RIGHE ? scelto - RIGHE : 0;
+  else if (c == M_DX) scelto = scelto + RIGHE < quanti ? scelto + RIGHE : (quanti ? quanti - 1 : 0);
+  else if (c == M_ESCI) {
+    if (!nelDisco) { chiudiMenu(); return; }
+    elencaFile();
+  } else if (c == M_INVIO && quanti > 0) {
+    if (!nelDisco && finisceCon(elenco[scelto].nome, ".D64")) {
+      strncpy(disco, elenco[scelto].nome, sizeof(disco) - 1);
+      elencaDisco();
+    } else {
+      menuAperto = false;
+      carica(scelto);
+      return;
+    }
+  }
+  disegnaMenu();
+}
+
+// ---------------------------------------------------------------
 // Tastiera: il codice di un tasto e' colonna*8 + riga nella matrice
 // del C64. MAIUSC aggiunto = si preme anche SHIFT.
 // ---------------------------------------------------------------
@@ -189,28 +470,35 @@ uint16_t tastoDi(char c) {
   return p ? (CODICI[p - CARATTERI] | extra) : NESSUNO;
 }
 
-// $A5, 8 byte di matrice, comandi, somma
 void inviaStato(uint16_t tasto) {
-  uint8_t m[11] = { 0xA5 };
+  uint64_t tasti = 0;
+  uint8_t comandi = 0;
   if (tasto != NESSUNO) {
     if (tasto & COMANDO_RESTORE) {
-      m[9] = 1;
-      m[8] = 0x80;             // insieme a RUN/STOP (tasto 63)
-    }
-    else if (tasto & COMANDO_RESET) m[9] = 2;
-    else {
-      int codice = tasto & 0xFF;
-      m[1 + codice / 8] |= 1 << (codice % 8);
-      if (tasto & MAIUSC) m[1 + TASTO_SHIFT / 8] |= 1 << (TASTO_SHIFT % 8);
+      comandi = F_RESTORE;
+      tasti = (uint64_t)1 << 63;     // insieme a RUN/STOP
+    } else if (tasto & COMANDO_RESET) {
+      comandi = F_RESET;
+    } else {
+      tasti = (uint64_t)1 << (tasto & 0xFF);
+      if (tasto & MAIUSC) tasti |= (uint64_t)1 << TASTO_SHIFT;
     }
   }
-  for (int i = 1; i <= 9; i++) m[10] += m[i];
-  Serial1.write(m, sizeof(m));
+  invia(tasti, comandi);
 }
 
 // il KERNAL legge la tastiera 60 volte al secondo
 void premi(uint16_t tasto) {
   if (tasto == NESSUNO) return;
+  if (menuAperto) {            // i tasti muovono il menu
+    if (tasto == (7 | MAIUSC)) eseguiMenu(M_SU);
+    else if (tasto == 7) eseguiMenu(M_GIU);
+    else if (tasto == 2) eseguiMenu(M_DX);
+    else if (tasto == (2 | MAIUSC)) eseguiMenu(M_SX);
+    else if (tasto == 1) eseguiMenu(M_INVIO);
+    else if (tasto == 63) eseguiMenu(M_ESCI);
+    return;
+  }
   if (tasto & COMANDO_RESTORE) {
     inviaStato(63);            // STOP gia' giu' quando arriva l'NMI
     delay(50);
@@ -225,6 +513,7 @@ void leggiTastiera() {
   static String comando;       // testo dentro le parentesi graffe
   static bool graffa = false;
   static char precedente = 0;
+  static bool saltaInvio = false;   // riga di soli comandi del menu
 
   if (!Serial.available()) return;
   char c = Serial.read();
@@ -234,6 +523,8 @@ void leggiTastiera() {
   if (graffa) {
     if (c == '}') {
       graffa = false;
+      saltaInvio = menuAperto || comando.equalsIgnoreCase("menu");
+      if (comando.equalsIgnoreCase("menu")) eseguiMenu(M_APRI);
       for (const Speciale &s : SPECIALI)
         if (comando.equalsIgnoreCase(s.nome)) premi(s.tasto);
     } else if (c == '\r' || c == '\n' || comando.length() >= 8) {
@@ -249,9 +540,14 @@ void leggiTastiera() {
     comando = "";
   } else if (c == '\r' || c == '\n') {
     if (c == '\n' && prima == '\r') return;
+    if (saltaInvio) {
+      saltaInvio = false;
+      return;
+    }
     premi(tastoDi('\r'));
     delay(250);                // il BASIC elabora la riga
   } else {
+    saltaInvio = false;
     premi(tastoDi(c));
   }
 }
@@ -352,10 +648,53 @@ class Lettore : public HIDReportParser {
   bool bloccoMaiusc = false;
   bool capsPrima = false;
   bool f9Prima = false;
+  uint8_t prima[6] = { 0 };
+  bool attendiRilascio = false;
+
+  bool appena(uint8_t k) {     // premuto in questo rapporto e non prima
+    for (int i = 0; i < 6; i++)
+      if (prima[i] == k) return false;
+    return true;
+  }
+
+  // vero se il rapporto serve al menu e non va al C64
+  bool perIlMenu(const uint8_t *buf) {
+    bool usato = menuAperto;
+    for (int i = 2; i < 8; i++) {
+      uint8_t k = buf[i];
+      if (k == 0 || !appena(k)) continue;
+      int c = M_NIENTE;
+      if (k == 0x43) c = M_APRI;             // F10
+      else if (!menuAperto) continue;
+      else if (k == 0x52) c = M_SU;
+      else if (k == 0x51) c = M_GIU;
+      else if (k == 0x50) c = M_SX;
+      else if (k == 0x4F) c = M_DX;
+      else if (k == 0x28 || k == 0x58) c = M_INVIO;
+      else if (k == 0x29 || k == 0x2A) c = M_ESCI;
+      if (c != M_NIENTE) {
+        comandoMenu = c;
+        usato = true;
+      }
+    }
+    memcpy(prima, buf + 2, 6);
+    return usato;
+  }
 
  public:
   void Parse(HID *hid, uint32_t isRptId, uint32_t len, uint8_t *buf) {
     if (len < 8 || buf[2] == 1) return;      // troppi tasti insieme
+
+    if (perIlMenu(buf)) {
+      attendiRilascio = true;
+      return;
+    }
+    // chiuso il menu, i tasti ancora premuti non passano al C64
+    if (attendiRilascio) {
+      for (int i = 2; i < 8; i++)
+        if (buf[i]) return;
+      attendiRilascio = false;
+    }
 
     bool shiftSin = buf[0] & 0x02;
     bool shiftDes = buf[0] & 0x20;
@@ -424,12 +763,7 @@ void inviaCoda() {
   if (primo == ultimo || millis() - quando < 25) return;
   Stato st = coda[primo];
   primo = (primo + 1) % CODA;
-
-  uint8_t m[11] = { 0xA5 };
-  for (int i = 0; i < 8; i++) m[1 + i] = st.tasti >> (8 * i);
-  m[9] = st.comandi;
-  for (int i = 1; i <= 9; i++) m[10] += m[i];
-  Serial1.write(m, sizeof(m));
+  invia(st.tasti, st.comandi);
   quando = millis();
 }
 
@@ -491,7 +825,14 @@ void loop() {
 
 #if TASTIERA_USB
   usb.Task();
-  if (inviate) inviaCoda();
+  if (inviate && comandoMenu != M_NIENTE) {
+    int c = comandoMenu;
+    comandoMenu = M_NIENTE;
+    primo = ultimo;            // niente tasti in attesa
+    tastoGiu = false;
+    eseguiMenu(c);
+  }
+  if (inviate && !menuAperto) inviaCoda();
 #else
   if (inviate) leggiTastiera();
 #endif
