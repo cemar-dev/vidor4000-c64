@@ -126,7 +126,7 @@ SDRAM_SELFTEST SELFTEST_inst
     .oADDR   (wTEST_ADDR),
     .oDATA   (wTEST_DATA),
     .iDATA   (wSDRAM_DATA_OUT),
-    .iREADY  (wSDRAM_READY),
+    .iREADY  (wSDRAM_READY & ~wTEST_TOGGLE),   // una sola passata
     .iDONE   (wSDRAM_DONE),
     .oTOGGLE (wTEST_TOGGLE),
     .oPASS   (wTEST_PASS),
@@ -139,6 +139,11 @@ SDRAM_SELFTEST SELFTEST_inst
     .oERR_AGAIN    (wTEST_ERR_AGAIN),
     .oFIRST_ERRORS (wTEST_FIRST_ERRORS)
 );
+
+// collegamenti CPU <-> RAM
+wire        wM_TOGGLE, wM_WRITE, wM_ACK;
+wire [15:0] wM_ADDR;
+wire [7:0]  wM_WDATA, wM_RDATA;
 
 wire wREPORT_TX;
 wire wREPORT_BUSY;
@@ -182,6 +187,12 @@ begin
         rCPU_RESET_PIPE <= {rCPU_RESET_PIPE[2:0], 1'b0};
 end
 
+// la CPU aspetta che la SDRAM sia stata provata
+reg [1:0] rRAM_FREE;
+
+always @(posedge wCLK24)
+    rRAM_FREE <= {rRAM_FREE[0], wTEST_TOGGLE};
+
 wire       wWR_SCREEN, wWR_COLOR;
 wire [9:0] wWR_ADDR;
 wire [7:0] wWR_DATA;
@@ -190,7 +201,7 @@ wire [3:0] wBORDER, wBACK;
 C64_CPU_TEST CPU_TEST_inst
 (
     .iCLK    (wCLK24),
-    .iRESET  (rCPU_RESET_PIPE[3]),
+    .iRESET  (rCPU_RESET_PIPE[3] | ~rRAM_FREE[1]),
     .iHOLD   (wREPORT_BUSY),
     .oLINE   (wCPU_LINE),
     .oTOGGLE (bMKR_D[3]),
@@ -203,7 +214,13 @@ C64_CPU_TEST CPU_TEST_inst
     .oWR_ADDR   (wWR_ADDR),
     .oWR_DATA   (wWR_DATA),
     .oBORDER    (wBORDER),
-    .oBACK      (wBACK)
+    .oBACK      (wBACK),
+    .oM_TOGGLE  (wM_TOGGLE),
+    .oM_WRITE   (wM_WRITE),
+    .oM_ADDR    (wM_ADDR),
+    .oM_DATA    (wM_WDATA),
+    .iM_ACK     (wM_ACK),
+    .iM_DATA    (wM_RDATA)
 );
 
 // le due linee a riposo valgono 1
@@ -213,17 +230,50 @@ assign bMKR_D[13] = wREPORT_TX & wCPU_TX;
 // SDRAM CONTROLLER
 // ============================================================
 
+// ------------------------------------------------------------
+// Dopo la prima passata dell'autotest la SDRAM passa alla CPU
+// ------------------------------------------------------------
+
+wire        wRAM_REQ;
+wire        wRAM_WRITE;
+wire [21:0] wRAM_ADDR;
+wire [15:0] wRAM_DATA;
+
+C64_RAM RAM_inst
+(
+    .iCLK        (wMEM_CLK),
+    .iRESET      (wSYSTEM_RESET),
+    .iTEST_DONE  (wTEST_TOGGLE),
+    .iTEST_REQ   (wTEST_REQ),
+    .iTEST_WRITE (wTEST_WRITE),
+    .iTEST_ADDR  (wTEST_ADDR),
+    .iTEST_DATA  (wTEST_DATA),
+    .iM_TOGGLE   (wM_TOGGLE),
+    .iM_WRITE    (wM_WRITE),
+    .iM_ADDR     (wM_ADDR),
+    .iM_DATA     (wM_WDATA),
+    .oM_ACK      (wM_ACK),
+    .oM_DATA     (wM_RDATA),
+    .oREQ        (wRAM_REQ),
+    .oWRITE      (wRAM_WRITE),
+    .oADDR       (wRAM_ADDR),
+    .oDATA       (wRAM_DATA),
+    .iREADY      (wSDRAM_READY),
+    .iDONE       (wSDRAM_DONE),
+    .iDATA       (wSDRAM_DATA_OUT)
+);
+
 SDRAM_CTRL SDRAM_inst
 (
     // Clock e reset
     .iCLK         (wMEM_CLK),
     .iRESET       (wSYSTEM_RESET),
 
-    // Interfaccia utente: autotest
-    .iREQ         (wTEST_REQ),
-    .iWRITE       (wTEST_WRITE),
-    .iADDR        (wTEST_ADDR),
-    .iDATA        (wTEST_DATA),
+    // Interfaccia utente: autotest, poi CPU
+    .iREQ         (wRAM_REQ),
+    .iWRITE       (wRAM_WRITE),
+    .iADDR        (wRAM_ADDR),
+    .iDATA        (wRAM_DATA),
     .iBYTE_ENABLE (2'b11),
 
     // Segnali di stato

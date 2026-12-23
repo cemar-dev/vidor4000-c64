@@ -12,6 +12,7 @@ sfondo  = $d021
 schermo = $0400
 colore  = $d800
 riga    = 40
+ramcode = $0200         ; qui viene copiata la prova della RAM
 
 test    = $02           ; numero del test in corso
 tmp     = $03
@@ -39,14 +40,15 @@ reset   sei
         cld
         ldx #$ff
         txs
+        lda #$37        ; prima il valore, poi la direzione: il KERNAL
+        sta $01         ; deve restare visibile
+        lda #$2f
+        sta $00
         lda #0
         sta irqline
         sta nmiline
         sta passate
         sta passate+1
-        sta sdpass
-        sta sdpass+1
-        sta sdprec
         jsr disegna
 
 passata
@@ -62,38 +64,19 @@ passata
         lda $0200,y
         #check $7f
 
-; 2: RAM da $0800 a $3fff, valore = indirizzo basso xor alto xor passata
+; 2: tutta la RAM da $0800 a $ffff, anche sotto ROM e I/O
         lda #2
         sta test
-        lda #0
-        sta ptr
-        lda #$08
-        sta ptr+1
-        ldy #0
--       tya
-        eor ptr+1
-        eor passate
-        sta (ptr),y
-        iny
+        ldx #0
+-       lda ramimg,x
+        sta ramcode,x
+        inx
+        cpx #ramlen
         bne -
-        inc ptr+1
-        lda ptr+1
-        cmp #$40
-        bne -
-        lda #$08
-        sta ptr+1
--       tya
-        eor ptr+1
-        eor passate
-        cmp (ptr),y
-        beq +
+        jsr provaram
+        bcc +
         jmp errore
-+       iny
-        bne -
-        inc ptr+1
-        lda ptr+1
-        cmp #$40
-        bne -
++
 
 ; 3: stack e sottoprogrammi
         lda #3
@@ -138,16 +121,16 @@ passata
         #check $37
         lda #$2f
         sta $00
-        lda #$35
-        sta $01
         lda $00
         #check $2f
-        lda $01
-        #check $35
-        lda #$07
+        lda #$0f
         sta $01
         lda $01
-        #check $17      ; bit 4 in ingresso, gli altri dalla porta
+        #check $1f      ; bit 4 in ingresso, gli altri dalla porta
+        lda #$37
+        sta $01
+        lda $01
+        #check $37
 
 ; 6: IRQ, NMI e BRK
         lda #6
@@ -219,6 +202,14 @@ passata
 cattivo = $ee00
 buono
 
+; 9: commutazione tra RAM, ROM, I/O e ROM caratteri
+        lda #9
+        sta test
+        jsr provabanchi
+        bcc +
+        jmp errore
++
+
 ; tutto superato
         ldx #msg_ok - messaggi
         jsr stampa
@@ -241,6 +232,10 @@ buono
         jmp passata
 
 errore  sei
+        lda #$37
+        sta $01
+        lda #$2f
+        sta $00
         lda #2
         sta bordo
         jsr mostraerr
@@ -334,6 +329,8 @@ disegna lda #14
         sta schermo+5*riga+2,x
         lda etich_sd,x
         sta schermo+7*riga+2,x
+        lda etich_ram,x
+        sta schermo+9*riga+2,x
         inx
         cpx #11
         bne -
@@ -389,15 +386,7 @@ stato   lda #<(schermo+5*riga+14)
         lda passate
         jsr hex
 
-        lda sdram       ; il bit 2 cambia a ogni passata
-        and #4
-        cmp sdprec
-        beq +
-        sta sdprec
-        inc sdpass
-        bne +
-        inc sdpass+1
-+       lda #<(schermo+7*riga+14)
+        lda #<(schermo+7*riga+14)
         ldx #>(schermo+7*riga+14)
         jsr posiziona
         lda sdram
@@ -417,11 +406,13 @@ stato   lda #<(schermo+5*riga+14)
 +       ldx #msg_att - testi
         lda #7
 sdfine  jsr scrivi
-        ldy #10
-        lda sdpass+1
-        jsr hex
-        lda sdpass
-        jsr hex
+
+        lda #<(schermo+9*riga+14)
+        ldx #>(schermo+9*riga+14)
+        jsr posiziona
+        ldx #msg_si - testi
+        lda #13
+        jsr scrivi
 
         lda schermo+21*riga
         eor #$80
@@ -493,12 +484,98 @@ cifra   cmp #10
 titolo    .text "**** c64 su arduino vidor ****  "
 etich_cpu .text "cpu 6510  :"
 etich_sd  .text "sdram 8 mb:"
+etich_ram .text "ram 64 kb :"
 pronto    .text "ready."
 testi
 msg_si    .text "ok      "
 msg_no    .text "errore  "
 msg_att   .text "attesa  "
         .enc "none"
+
+; ------------------------------------------------------------
+; Routine eseguite dalla RAM, perche' tolgono il KERNAL
+; C = 1 in caso di errore
+; ------------------------------------------------------------
+ramimg
+        .logical ramcode
+provaram
+        lda #$34        ; tutta RAM
+        sta $01
+        lda #0
+        sta ptr
+        lda #$08
+        sta ptr+1
+        ldy #0
+-       tya
+        eor ptr+1
+        eor passate
+        sta (ptr),y
+        iny
+        bne -
+        inc ptr+1
+        bne -
+        lda #$08
+        sta ptr+1
+-       tya
+        eor ptr+1
+        eor passate
+        cmp (ptr),y
+        bne male
+        iny
+        bne -
+        inc ptr+1
+        bne -
+bene    lda #$37
+        sta $01
+        clc
+        rts
+male    lda #$37
+        sta $01
+        sec
+        rts
+
+; verifica che a un indirizzo si legga un certo valore
+leggi   .macro
+        lda \1
+        cmp #\2
+        bne male
+        .endm
+
+provabanchi
+        #leggi $a000, $a5       ; BASIC
+        #leggi $e001, $e1       ; KERNAL
+        lda #$11                ; scritture sotto le ROM
+        sta $a000
+        lda #$22
+        sta $e001
+        #leggi $a000, $a5
+        lda #$36                ; via il BASIC
+        sta $01
+        #leggi $a000, $11
+        #leggi $e001, $e1
+        lda #$35                ; via anche il KERNAL
+        sta $01
+        #leggi $e001, $22
+        #leggi $a000, $11
+        lda #5                  ; I/O: RAM colore
+        sta colore+$3ff
+        lda colore+$3ff
+        and #$0f
+        cmp #5
+        bne male
+        lda #$33                ; ROM caratteri
+        sta $01
+        #leggi $d000, $3c
+        #leggi $d008, $18
+        lda #$44
+        sta $d010               ; finisce in RAM
+        lda #$34
+        sta $01
+        #leggi $d010, $44
+        jmp bene
+        .here
+ramlen  = * - ramimg
+        .cerror ramlen > 255, "routine in RAM troppo lunga"
 
 dato    .byte $a5
 messaggi

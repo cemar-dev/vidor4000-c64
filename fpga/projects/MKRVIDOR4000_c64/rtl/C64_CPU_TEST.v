@@ -1,14 +1,19 @@
 /*
- * Banco di prova della CPU 6510
+ * CPU 6510 con la mappa di memoria del C64 e il programma di prova
  *
- * $0000-$3FFF  16 KB di RAM interna ($0400-$07FF = schermo)
+ * I bit LORAM, HIRAM e CHAREN della porta $01 scelgono cosa si vede:
+ * $0000-$FFFF  64 KB di RAM nella SDRAM (le scritture vanno sempre li')
+ * $A000-$BFFF  BASIC   (per ora un disegno di prova)
+ * $D000-$DFFF  I/O oppure ROM caratteri
+ * $E000-$FFFF  KERNAL  (per ora: disegno di prova + programma a $F000)
+ *
+ * Registri di I/O:
  * $D000        scrittura: carattere sulla seriale; lettura: bit 0 = occupata
  * $D001        esito di una passata: 1 = superata, altro = errore
  * $D002/$D003  bit 0 attiva IRQ / NMI
  * $D004        lettura: stato SDRAM (bit 0 OK, 1 errore, 2 passata)
  * $D020/$D021  colore del bordo e dello sfondo
  * $D800-$DBFF  RAM colore
- * $F000-$FFFF  ROM con il programma di prova
  */
 
 module C64_CPU_TEST
@@ -34,29 +39,71 @@ module C64_CPU_TEST
     output     [9:0] oWR_ADDR,
     output     [7:0] oWR_DATA,
     output reg [3:0] oBORDER,
-    output reg [3:0] oBACK
+    output reg [3:0] oBACK,
+
+    // RAM del C64 (C64_RAM, altro clock)
+    output reg        oM_TOGGLE,
+    output reg        oM_WRITE,
+    output reg [15:0] oM_ADDR,
+    output reg [7:0]  oM_DATA,
+    input             iM_ACK,
+    input      [7:0]  iM_DATA
 );
 
     reg [7:0] rDIV;
     reg       rENABLE;
+    reg [1:0] rACK;
+    reg       rSEEN;          // ultima risposta ricevuta
+    reg [7:0] rRAM_Q;
 
+    wire wPENDING = (oM_TOGGLE != rSEEN);
+    wire wRAM_ACCESS;         // il ciclo in corso usa la RAM
+
+    // Un ciclo CPU dura CPU_DIV clock, di piu' se la RAM non ha risposto
     always @(posedge iCLK)
     begin
+        rACK <= {rACK[0], iM_ACK};
+
         if (iRESET)
         begin
-            rDIV    <= 8'd0;
-            rENABLE <= 1'b0;
+            rDIV      <= 8'd0;
+            rENABLE   <= 1'b0;
+            oM_TOGGLE <= 1'b0;
+            rSEEN     <= 1'b0;
         end
         else
         begin
-            rENABLE <= (rDIV == CPU_DIV - 1);
-            rDIV    <= (rDIV == CPU_DIV - 1) ? 8'd0 : rDIV + 1'b1;
+            rENABLE <= 1'b0;
+
+            if (rDIV != CPU_DIV - 1)
+                rDIV <= rDIV + 1'b1;
+            else if (!wPENDING)
+            begin
+                rDIV    <= 8'd0;
+                rENABLE <= 1'b1;
+            end
+
+            // indirizzo stabile: parte la richiesta
+            if (rDIV == 8'd2 && wRAM_ACCESS && !wPENDING)
+            begin
+                oM_TOGGLE <= ~oM_TOGGLE;
+                oM_WRITE  <= wWE;
+                oM_ADDR   <= wADDR;
+                oM_DATA   <= wDOUT;
+            end
+
+            if (wPENDING && rACK[1] == oM_TOGGLE)
+            begin
+                rSEEN  <= oM_TOGGLE;
+                rRAM_Q <= iM_DATA;
+            end
         end
     end
 
     wire [15:0] wADDR;
     wire [7:0]  wDOUT;
     wire        wWE;
+    wire [7:0]  wPORT;
     reg         rIRQ, rNMI;
     wire [7:0]  wDIN;
 
@@ -72,14 +119,29 @@ module C64_CPU_TEST
         .oADDR   (wADDR),
         .oWE     (wWE),
         .iPORT   (8'h37),
-        .oPORT   ()
+        .oPORT   (wPORT)
     );
 
-    wire wSEL_RAM = (wADDR[15:14] == 2'b00);
-    wire wSEL_IO  = (wADDR[15:8]  == 8'hD0);
-    wire wSEL_ROM = (wADDR[15:12] == 4'hF);
+    // Mappa di memoria (senza cartuccia)
+    wire wLORAM  = wPORT[0];
+    wire wHIRAM  = wPORT[1];
+    wire wCHAREN = wPORT[2];
+
+    wire wD_PAGE  = (wADDR[15:12] == 4'hD) && (wHIRAM || wLORAM);
+    wire wSEL_IOA = wD_PAGE && wCHAREN;                     // area I/O
+    wire wSEL_CHR = wD_PAGE && !wCHAREN;
+    wire wSEL_BAS = (wADDR[15:13] == 3'b101) && wLORAM && wHIRAM;
+    wire wSEL_KER = (wADDR[15:13] == 3'b111) && wHIRAM;
+    wire wSEL_CPU = (wADDR[15:1] == 15'd0);                 // $00 e $01
+
+    wire wSEL_RAM = !(wSEL_IOA || wSEL_CHR || wSEL_BAS || wSEL_KER);
+
+    // le scritture "sotto" le ROM finiscono in RAM
+    assign wRAM_ACCESS = !wSEL_CPU && (wWE ? !wSEL_IOA : wSEL_RAM);
+
+    wire wSEL_IO  = wSEL_IOA && (wADDR[11:8] == 4'h0);
     wire wWRITE   = rENABLE && wWE;
-    wire wSEL_COL = (wADDR[15:10] == 6'b110110);
+    wire wSEL_COL = wSEL_IOA && (wADDR[11:10] == 2'b10);    // $D800
 
     assign oWR_SCREEN = wWRITE && (wADDR[15:10] == 6'b000001);
     assign oWR_COLOR  = wWRITE && wSEL_COL;
@@ -102,20 +164,18 @@ module C64_CPU_TEST
         rSD2 <= rSD1;
     end
 
-    // Memorie sincrone: l'indirizzo resta fermo per tutto il ciclo CPU
-    reg [7:0] rRAM [0:16383];
+    // ROM sincrone: l'indirizzo resta fermo per tutto il ciclo CPU
     reg [7:0] rROM [0:4095];
-    reg [7:0] rRAM_Q, rROM_Q;
+    reg [7:0] rCHR [0:1023];
+    reg [7:0] rROM_Q, rCHR_Q;
 
     initial $readmemh("cpu_test.hex", rROM);
+    initial $readmemh("charset.hex", rCHR);
 
     always @(posedge iCLK)
     begin
-        if (wWRITE && wSEL_RAM)
-            rRAM[wADDR[13:0]] <= wDOUT;
-
-        rRAM_Q <= rRAM[wADDR[13:0]];
         rROM_Q <= rROM[wADDR[11:0]];
+        rCHR_Q <= rCHR[wADDR[9:0]];
     end
 
     // Seriale 8N1
@@ -131,14 +191,19 @@ module C64_CPU_TEST
     reg [3:0] rBITS;
     reg [9:0] rCOUNT;
 
-    assign wDIN = wSEL_RAM ? rRAM_Q :
-                  wSEL_ROM ? rROM_Q :
-                  wSEL_COL ? {4'hF, rCOL_Q} :
-                  !wSEL_IO ? 8'hFF :
-                  wADDR[7:0] == 8'h00 ? {7'd0, rBUSY} :
-                  wADDR[7:0] == 8'h04 ? {5'd0, rSD2} :
-                  wADDR[7:0] == 8'h20 ? {4'hF, oBORDER} :
-                  wADDR[7:0] == 8'h21 ? {4'hF, oBACK} : 8'hFF;
+    wire [7:0] wIO_Q =
+        wSEL_COL ? {4'hF, rCOL_Q} :
+        !wSEL_IO ? 8'hFF :
+        wADDR[7:0] == 8'h00 ? {7'd0, rBUSY} :
+        wADDR[7:0] == 8'h04 ? {5'd0, rSD2} :
+        wADDR[7:0] == 8'h20 ? {4'hF, oBORDER} :
+        wADDR[7:0] == 8'h21 ? {4'hF, oBACK} : 8'hFF;
+
+    assign wDIN =
+        wSEL_RAM ? rRAM_Q :
+        wSEL_KER ? (wADDR[12] ? rROM_Q : wADDR[7:0] ^ 8'hE0) :
+        wSEL_BAS ? wADDR[7:0] ^ 8'hA5 :
+        wSEL_CHR ? rCHR_Q : wIO_Q;
 
     always @(posedge iCLK)
     begin

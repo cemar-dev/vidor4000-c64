@@ -58,6 +58,12 @@ module VIC_TEXT
 
     initial $readmemh("charset.hex", rFONT);
 
+    // schermo vuoto finche' la CPU non parte
+    integer n;
+    initial
+        for (n = 0; n < 1024; n = n + 1)
+            rSCREEN[n] = 8'h20;
+
     always @(posedge iCPU_CLK)
     begin
         if (iWR_SCREEN)
