@@ -40,5 +40,10 @@ set_input_delay -clock oSDRAM_CLK -min 2.5 [get_ports {bSDRAM_DQ[*]}]
 set_false_path -to   [get_ports {bMKR_D[*] oSAM_INT}]
 set_false_path -from [get_ports {iRESETn iSAM_INT}]
 
+# Il video ha un PLL suo: i passaggi con la CPU sono risincronizzati
+set_clock_groups -asynchronous \
+    -group [get_clocks {PLL_inst|*}] \
+    -group [get_clocks {HDMI_PLL_inst|*}]
+
 # Uscite TMDS: generate dai registri DDR con il clock video
 set_false_path -to [get_ports {oHDMI_TX* oHDMI_CLK*}]
