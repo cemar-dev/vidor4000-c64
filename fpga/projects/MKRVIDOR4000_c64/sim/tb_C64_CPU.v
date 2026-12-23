@@ -57,9 +57,17 @@ module tb_C64_CPU;
     always #18 if (video) vclk = ~vclk;
 
     // seriale accelerata: 8 clock per bit
+    wire        rx_valid, restore, c64_reset;
+    wire [7:0]  rx_byte;
+    wire [63:0] keys;
+
     ROM_LOADER #(.CLKS_PER_BIT(8)) loader (.iCLK(clk), .iRESET(reset),
         .iRX(rx), .oWR(rom_wr), .oADDR(rom_addr), .oDATA(rom_data),
-        .oLOADED(loaded));
+        .oLOADED(loaded), .oVALID(rx_valid), .oBYTE(rx_byte));
+
+    KEYBOARD keyboard (.iCLK(clk), .iRESET(reset), .iVALID(rx_valid),
+        .iBYTE(rx_byte), .oMATRIX(keys), .oRESTORE(restore),
+        .oC64_RESET(c64_reset));
 
     VIC_TEXT vic (.iCPU_CLK(clk), .iWR_SCREEN(wr_screen), .iWR_COLOR(wr_color),
         .iWR_ADDR(wr_addr), .iWR_DATA(wr_data), .iBORDER(border), .iBACK(back),
@@ -70,7 +78,8 @@ module tb_C64_CPU;
 
     // CPU accelerata: la RAM la ferma comunque se non fa in tempo
     C64_CORE #(.CPU_DIV(8)) dut (
-        .iCLK(clk), .iRESET(reset | ~init_done | ~loaded),
+        .iCLK(clk), .iRESET(reset | ~init_done | ~loaded | c64_reset),
+        .iKEYS(keys), .iRESTORE(restore),
         .iROM_WR(rom_wr), .iROM_ADDR(rom_addr), .iROM_DATA(rom_data),
         .oWR_SCREEN(wr_screen), .oWR_COLOR(wr_color), .oWR_ADDR(wr_addr),
         .oWR_DATA(wr_data), .oBORDER(border), .oBACK(back), .oCHARSET(charset),
@@ -94,6 +103,53 @@ module tb_C64_CPU;
             end
             rx = 1;
             repeat (12) @(posedge clk);
+        end
+    endtask
+
+    // stato della tastiera, come lo manda lo sketch
+    task keys_state(input [63:0] m, input [7:0] flags);
+        integer i;
+        reg [7:0] s;
+        begin
+            send(8'hA5);
+            s = flags;
+            for (i = 0; i < 8; i = i + 1) begin
+                send(m[8*i +: 8]);
+                s = s + m[8*i +: 8];
+            end
+            send(flags);
+            send(s);
+        end
+    endtask
+
+    // preme e rilascia un tasto (codice = colonna*8 + riga)
+    task type_key(input integer key, input shift);
+        reg [63:0] m;
+        begin
+            m = 64'd0;
+            m[key] = 1'b1;
+            if (shift) m[15] = 1'b1;
+            keys_state(m, 8'd0);
+            #8_000_000;
+            keys_state(64'd0, 8'd0);
+            #8_000_000;
+        end
+    endtask
+
+    task show_screen;
+        integer row, col;
+        reg [7:0] c;
+        reg [8*40-1:0] line;
+        begin
+            for (row = 0; row < 25; row = row + 1) begin
+                for (col = 0; col < 40; col = col + 1) begin
+                    c = vic.rSCREEN[row * 40 + col];
+                    if (c >= 1 && c <= 26) c = c + 8'h40;
+                    else if (c < 32 || c > 63) c = "#";
+                    line[8*(39 - col) +: 8] = c;
+                end
+                $display("|%s|", line);
+            end
         end
     endtask
 
@@ -135,6 +191,11 @@ module tb_C64_CPU;
             poke(16'hC000, 8'h0B);                   // passa dalla SDRAM
             op3(8'hAD, 16'hC000); op3(8'h8D, 16'h0402);
             poke(16'h0401, 8'h0F);
+            poke(16'hDC02, 8'hFF);                   // PA uscite
+            poke(16'hDC00, 8'hFD);                   // colonna 1
+            op3(8'hAD, 16'hDC01); op2(8'hC9, 8'hFF); // aspetta un tasto
+            op2(8'hF0, 8'hF9);
+            op3(8'h8D, 16'h0403);
             op3(8'h4C, 16'hE000 + (p - 8192));       // fine
             p = 8192 + 16'h0100;                     // IRQ a $E100
             op2(8'hE6, 8'h02); op3(8'hAD, 16'hDC0D); code(8'h40);
@@ -154,10 +215,6 @@ module tb_C64_CPU;
                     ready_on_screen = 1;
         end
     endfunction
-
-    reg [8*40-1:0] line;
-    integer row, col;
-    reg [7:0] c;
 
     initial begin
         real_rom = $value$plusargs("rom=%s", file);
@@ -180,6 +237,11 @@ module tb_C64_CPU;
             wait (vic.rSCREEN[1] == 8'h0F);
             if (vic.rSCREEN[0] !== 8'h5A || vic.rSCREEN[2] !== 8'h0B)
                 $fatal(1, "ERRORE: %h %h", vic.rSCREEN[0], vic.rSCREEN[2]);
+            #100_000;
+            keys_state(64'h0000_0000_0000_0400, 8'd0);   // tasto A
+            #1_000_000;
+            if (vic.rSCREEN[3] !== 8'hFB)
+                $fatal(1, "ERRORE: tastiera %h", vic.rSCREEN[3]);
             $display("RISULTATO: SISTEMA SUPERATO");
             $finish;
         end
@@ -189,19 +251,20 @@ module tb_C64_CPU;
             #1_000_000;
             n = n + 1;
         end
-
-        #20_000_000;                               // lascia lampeggiare
-        for (row = 0; row < 25; row = row + 1) begin
-            for (col = 0; col < 40; col = col + 1) begin
-                c = vic.rSCREEN[row * 40 + col];
-                if (c >= 1 && c <= 26) c = c + 8'h40;
-                else if (c < 32 || c > 63) c = "#";
-                line[8*(39 - col) +: 8] = c;
-            end
-            $display("|%s|", line);
-        end
         if (!ready_on_screen(0)) $fatal(1, "ERRORE: READY. non compare");
-        $display("READY. dopo %0d ms simulati, bordo %0d sfondo %0d", n, border, back);
+        #20_000_000;
+
+        // PRINT 2+2
+        type_key(41, 0); type_key(17, 0); type_key(33, 0); type_key(39, 0);
+        type_key(22, 0); type_key(60, 0); type_key(59, 0); type_key(40, 0);
+        type_key(59, 0); type_key(1, 0);
+        #30_000_000;
+        // PRINT "OK" con SHIFT+2 per le virgolette
+        type_key(41, 0); type_key(17, 0); type_key(33, 0); type_key(39, 0);
+        type_key(22, 0); type_key(59, 1); type_key(38, 0); type_key(37, 0);
+        type_key(59, 1); type_key(1, 0);
+        #30_000_000;
+        show_screen;
 
         video = 1;
         repeat (10) @(posedge vclk);
@@ -219,7 +282,7 @@ module tb_C64_CPU;
     end
 
     initial begin
-        #8_000_000_000.0;
+        #9_000_000_000.0;
         $fatal(1, "ERRORE: timeout");
     end
 
