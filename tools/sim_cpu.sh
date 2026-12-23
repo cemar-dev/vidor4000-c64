@@ -1,5 +1,6 @@
 #!/bin/sh
-# Simula la CPU 6510: GHDL converte il VHDL in Verilog, Icarus esegue.
+# Simula CPU, RAM in SDRAM e video: GHDL converte il VHDL in Verilog,
+# Verilator esegue (circa 20 minuti).
 set -e
 cd "$(dirname "$0")/../fpga/projects/MKRVIDOR4000_c64/rtl"
 W=$(mktemp -d)
@@ -13,9 +14,13 @@ ghdl synth $O --out=verilog CPU_6510 > $W/cpu_raw.v
 awk '/^module/ { split("", seen) }
      /^  wire .*;$/ { if (seen[$0]++) next }
      /^  assign [a-z0-9_]+ = [a-z0-9_]+; / { if ($2 ";" == $4) next }
-     { print }' $W/cpu_raw.v > $W/cpu.v
+     { print }' $W/cpu_raw.v > $W/cpu.v95
 
-iverilog -g2005 -s tb_C64_CPU -o $W/tb $W/cpu.v C64_CPU_TEST.v VIC_TEXT.v ../sim/tb_C64_CPU.v
+# Verilator: molto piu' veloce di Icarus su milioni di cicli
+verilator --binary --timing -j 2 --top-module tb_C64_CPU -Wno-fatal \
+    +1364-2005ext+v95 --Mdir $W/obj -o tb $W/cpu.v95 C64_CPU_TEST.v C64_RAM.v SDRAM_CTRL.v \
+    VIC_TEXT.v ../sim/tb_SDRAM_CTRL.v ../sim/tb_C64_CPU.v > $W/verilator.log 2>&1 \
+    || { cat $W/verilator.log; exit 1; }
 cp cpu_test.hex charset.hex $W/
-(cd $W && vvp -n tb)
+(cd $W && ./obj/tb)
 [ -z "$SALVA" ] || cp $W/frame.ppm "$SALVA"
