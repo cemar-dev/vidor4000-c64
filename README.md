@@ -4,7 +4,7 @@ Emulatore hardware del Commodore 64 per **Arduino MKR Vidor 4000**, realizzato n
 
 L'obiettivo è un Commodore 64 utilizzabile su un televisore HDMI, con tastiera USB, controller PlayStation 4 e caricamento dei programmi da microSD.
 
-> **Progetto in sviluppo:** si scrive dal monitor seriale del PC; mancano la tastiera USB, l'audio, la grafica e il caricamento dei programmi.
+> **Progetto in sviluppo:** si usa il BASIC con una tastiera USB e si caricano programmi dalla microSD; mancano l'audio, la grafica, il joystick e il controller. La maggior parte dei giochi non è ancora giocabile.
 
 ## Stato del progetto
 
@@ -18,11 +18,15 @@ L'obiettivo è un Commodore 64 utilizzabile su un televisore HDMI, con tastiera 
 | Caricamento da microSD delle ROM BASIC, KERNAL e caratteri | funziona sulla scheda |
 | Avvio del BASIC V2 (`READY.`) | funziona sulla scheda |
 | CIA 6526: porte e timer A | funziona sulla scheda |
-| Tastiera dal monitor seriale | da provare sulla scheda |
-| Tastiera USB e resto dei CIA | da fare |
+| Tastiera dal monitor seriale | funziona sulla scheda |
+| Tastiera USB (anche wireless con ricevitore) | funziona sulla scheda |
+| Resto dei CIA | da fare |
 | VIC-II completo (bitmap, sprite, raster) | da fare |
 | SID (audio) | da fare |
-| Programmi da microSD e controller PS4 | da fare |
+| Menu dei programmi `.prg` e `.d64` da microSD | funziona sulla scheda |
+| Sincronismo tra raster del C64 e video HDMI | da fare |
+| Joystick dalla tastiera e controller PS4 | da fare |
+| Unità disco (`LOAD` da BASIC, giochi su più file) | da fare |
 
 Oggi all'avvio la scheda prova una volta la SDRAM, legge le ROM dalla microSD e avvia il C64 fino al `READY.` del BASIC.
 
@@ -31,9 +35,10 @@ Oggi all'avvio la scheda prova una volta la SDRAM, legge le ROM dalla microSD e 
 - Arduino MKR Vidor 4000
 - cavo micro HDMI e un televisore o monitor che accetti 576p a 50 Hz
 - cavo USB per caricare lo sketch
+- per la tastiera USB: tastiera con filo o con ricevitore, cavo a Y (OTG) e alimentatore
 - Arduino MKR MEM Shield e una microSD formattata FAT32
 - le tre ROM del C64 (vedi sotto)
-- Arduino IDE con il pacchetto delle schede SAMD e la libreria SD
+- Arduino IDE con il pacchetto delle schede SAMD e le librerie SD e **USB Host Library SAMD**
 
 ## Compilazione
 
@@ -63,19 +68,53 @@ Creare nella microSD la cartella `c64` e copiarci:
 
 Montare la MKR MEM Shield sulla Vidor **a scheda spenta**, e solo con questa versione (o successive): le precedenti pilotavano gli stessi pin usati dalla shield.
 
-## Scrivere sul C64
+## Tastiera
+
+All'inizio dello sketch `#define TASTIERA_USB` sceglie il modo.
+
+### Tastiera USB (`1`, predefinito)
+
+Caricato lo sketch, staccare il PC e collegare alla scheda il cavo a Y: da un lato la tastiera (o il suo ricevitore), dall'altro l'alimentatore. Il layout è quello italiano: esce il simbolo stampato sul tasto.
+
+| Tasto | Sul C64 |
+|---|---|
+| Esc | RUN/STOP |
+| F9 | RUN/STOP + RESTORE |
+| F10 | menu dei programmi |
+| F12 | reset |
+| Ctrl sinistro | CTRL |
+| Alt sinistro, Tab | tasto Commodore |
+| Home, Maiusc + Home | HOME, pulisce lo schermo |
+
+In questo modo il monitor seriale non è disponibile. Per ricaricare lo sketch ricollegare il PC e, se la porta non compare, premere due volte il tasto reset della scheda.
+
+### Monitor seriale (`0`)
 
 Aprire il monitor seriale a 115200 baud con fine riga **Nuova riga**: ogni riga inviata viene battuta sulla tastiera del C64, seguita da RETURN. Maiuscole e minuscole producono lo stesso tasto.
 
 I tasti speciali si scrivono tra parentesi graffe: `{stop}` `{restore}` `{reset}` `{clr}` `{home}` `{del}` `{inst}` `{up}` `{down}` `{left}` `{right}` `{f1}` … `{f8}`. `{restore}` equivale a RUN/STOP + RESTORE. La freccia a sinistra è `_`, la freccia in su (potenza) è `^`.
 
-Per prova: `PRINT 2+2`
+## Caricare i programmi
+
+Copiare i file `.prg` e `.d64` nella cartella `/c64` della microSD, con nomi di **al massimo 8 caratteri** (per esempio `GIOCO1.D64`).
+
+1. Premere **F10** (con il monitor seriale: `{menu}`).
+2. Scegliere con le frecce e premere Invio; sinistra e destra cambiano pagina. Scegliendo un `.d64` si apre l'elenco dei programmi che contiene.
+3. Esc (`{stop}`) torna indietro o chiude il menu, e lo schermo di prima ritorna.
+
+Caricando un programma il C64 si riavvia. I programmi BASIC partono da soli con `RUN`; quelli in linguaggio macchina con un altro indirizzo di partenza vanno avviati con `SYS`.
+
+Limiti attuali:
+
+- il programma deve stare in un solo file: quelli che caricano altre parti dal disco non funzionano;
+- niente caricatori veloci né protezioni (servirebbe emulare l'unità 1541);
+- la grafica è solo testo, quindi molti giochi si vedono male o per niente.
 
 ## Cosa si vede
 
 - **Sullo schermo:** la schermata di avvio del BASIC con il cursore lampeggiante. Lo schermo resta vuoto finché le ROM non arrivano.
-- **LED della scheda:** fisso se SDRAM e ROM sono a posto, lampeggio veloce se la SDRAM dà errore, lento in attesa.
-- **Monitor seriale (115200):** stato della SDRAM e delle ROM (per esempio quale file manca).
+- **LED della scheda:** fisso se SDRAM e ROM sono a posto, lampeggio veloce se la SDRAM dà errore, lento in attesa. Con la tastiera USB si spegne mentre si tiene premuto un tasto.
+- **Monitor seriale (115200, solo con `TASTIERA_USB 0`):** stato della SDRAM e delle ROM (per esempio quale file manca).
 
 ## Simulazioni
 
@@ -105,6 +144,7 @@ Il progetto è distribuito con licenza **GPL v3** (vedi `LICENSE`). I file di te
 
 - **T65**, core 6502 in `fpga/ip/T65/`, nella versione usata dal core C64 di MiSTer: licenza di tipo BSD, riportata sotto.
 - **File Vidor dello sketch**, presi da VidorPeripherals (da copiare a mano, non sono nel repository): `VidorJTAG`, `VidorMailbox` e `jtag_host` sono di Arduino, LGPL 2.1 o successiva; `libxsvf.h` e `tap.c` vengono da libxsvf (Clifford Wolf e RIEGL), licenza di tipo ISC.
+- **USB Host Library SAMD** (da installare da Arduino IDE, non è nel repository): derivata da USB Host Shield di Circuits At Home, GPL v2.
 - **Assegnazione dei pin** (`vidor_s_pins.qsf`): derivata da VidorBitstream di Arduino, GPL v3.
 - **Porta di I/O del 6510** (`CPU_6510.vhd`): scritta per questo progetto seguendo come riferimento `cpu_6510.vhd` di Peter Wendrich (FPGA64), incluso nel core C64 di MiSTer.
 - **PLL** in `fpga/ip/SYSTEM_PLL/`: generata con gli strumenti Intel e soggetta alle relative condizioni.
