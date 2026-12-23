@@ -79,8 +79,9 @@ Gran parte del codice di questo progetto è stata scritta con l'assistenza di un
 Il progetto è distribuito con licenza **GPL v3** (vedi `LICENSE`). I file di terzi mantengono le proprie condizioni:
 
 - **T65**, core 6502 in `fpga/ip/T65/`, nella versione usata dal core C64 di MiSTer: licenza di tipo BSD, riportata sotto.
-- **File Vidor dello sketch** (VidorPeripherals, Arduino): LGPL 2.1 o successiva.
-- **Assegnazione dei pin:** basata sui file di Arduino per la MKR Vidor 4000.
+- **File Vidor dello sketch**, presi da VidorPeripherals (da copiare a mano, non sono nel repository): `VidorJTAG`, `VidorMailbox` e `jtag_host` sono di Arduino, LGPL 2.1 o successiva; `libxsvf.h` e `tap.c` vengono da libxsvf (Clifford Wolf e RIEGL), licenza di tipo ISC.
+- **Assegnazione dei pin** (`vidor_s_pins.qsf`): derivata da VidorBitstream di Arduino, GPL v3.
+- **Porta di I/O del 6510** (`CPU_6510.vhd`): scritta per questo progetto seguendo come riferimento `cpu_6510.vhd` di Peter Wendrich (FPGA64), incluso nel core C64 di MiSTer.
 - **PLL** in `fpga/ip/SYSTEM_PLL/`: generata con gli strumenti Intel e soggetta alle relative condizioni.
 
 Commodore 64 è un marchio dei rispettivi proprietari. Questo è un progetto amatoriale, non affiliato a loro né ad Arduino o Intel.
