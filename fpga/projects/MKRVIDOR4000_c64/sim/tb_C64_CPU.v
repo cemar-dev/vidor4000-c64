@@ -4,6 +4,8 @@
 // sta in SDRAM. Senza argomenti usa un piccolo KERNAL di prova (nessuna
 // ROM Commodore). Con +rom=file.hex (20480 byte: BASIC, KERNAL,
 // caratteri) aspetta READY. e salva la schermata in frame.ppm.
+// Con anche +stream=file.hex invia quello che manderebbe lo sketch:
+// 00xx = byte, 1nnn = attesa di nnn ms, 2000 = mostra lo schermo.
 // Usa SDRAM_MODEL di tb_SDRAM_CTRL.v
 module tb_C64_CPU;
 
@@ -57,7 +59,10 @@ module tb_C64_CPU;
     always #18 if (video) vclk = ~vclk;
 
     // seriale accelerata: 8 clock per bit
-    wire        rx_valid, restore, c64_reset;
+    wire        rx_valid, restore, c64_reset, pause;
+    wire        dma_wr, dma_video, redraw;
+    wire [15:0] dma_addr;
+    wire [7:0]  dma_data;
     wire [7:0]  rx_byte;
     wire [63:0] keys;
 
@@ -67,7 +72,9 @@ module tb_C64_CPU;
 
     KEYBOARD keyboard (.iCLK(clk), .iRESET(reset), .iVALID(rx_valid),
         .iBYTE(rx_byte), .oMATRIX(keys), .oRESTORE(restore),
-        .oC64_RESET(c64_reset));
+        .oC64_RESET(c64_reset), .oPAUSE(pause), .oWR(dma_wr),
+        .oVIDEO(dma_video), .oADDR(dma_addr), .oDATA(dma_data),
+        .oREDRAW(redraw));
 
     VIC_TEXT vic (.iCPU_CLK(clk), .iWR_SCREEN(wr_screen), .iWR_COLOR(wr_color),
         .iWR_ADDR(wr_addr), .iWR_DATA(wr_data), .iBORDER(border), .iBACK(back),
@@ -79,7 +86,9 @@ module tb_C64_CPU;
     // CPU accelerata: la RAM la ferma comunque se non fa in tempo
     C64_CORE #(.CPU_DIV(8)) dut (
         .iCLK(clk), .iRESET(reset | ~init_done | ~loaded | c64_reset),
-        .iKEYS(keys), .iRESTORE(restore),
+        .iKEYS(keys), .iRESTORE(restore), .iPAUSE(pause),
+        .iDMA_WR(dma_wr), .iDMA_VIDEO(dma_video), .iDMA_ADDR(dma_addr),
+        .iDMA_DATA(dma_data), .iREDRAW(redraw),
         .iROM_WR(rom_wr), .iROM_ADDR(rom_addr), .iROM_DATA(rom_data),
         .oWR_SCREEN(wr_screen), .oWR_COLOR(wr_color), .oWR_ADDR(wr_addr),
         .oWR_DATA(wr_data), .oBORDER(border), .oBACK(back), .oCHARSET(charset),
@@ -149,6 +158,32 @@ module tb_C64_CPU;
                     line[8*(39 - col) +: 8] = c;
                 end
                 $display("|%s|", line);
+            end
+        end
+    endtask
+
+    task write_block(input [7:0] cmd, input [15:0] a, input [7:0] v);
+        begin
+            send(cmd); send(a[7:0]); send(a[15:8]); send(8'd1); send(v);
+        end
+    endtask
+
+    reg [15:0] stream [0:65535];
+
+    task play;
+        integer i;
+        begin
+            for (i = 0; i < 65536; i = i + 1) stream[i] = 16'hFFFF;
+            $readmemh(file, stream);
+            for (i = 0; stream[i] !== 16'hFFFF; i = i + 1) begin
+                if (stream[i][15:12] == 4'h1)
+                    repeat (stream[i][11:0]) #1_000_000;
+                else if (stream[i] == 16'h2000) begin
+                    $display("---------------- %0d ms", $time / 1000000);
+                    show_screen;
+                    $fflush;
+                end else
+                    send(stream[i][7:0]);
             end
         end
     endtask
@@ -242,6 +277,26 @@ module tb_C64_CPU;
             #1_000_000;
             if (vic.rSCREEN[3] !== 8'hFB)
                 $fatal(1, "ERRORE: tastiera %h", vic.rSCREEN[3]);
+
+            // CPU ferma: scrittura in RAM e sul video, poi ridisegno
+            keys_state(64'd0, 8'd4);
+            write_block(8'hA6, 16'h0405, 8'h2A);     // RAM $0405
+            #20_000;
+            if (vic.rSCREEN[5] !== 8'h2A || memory.mem[16'h0405] !== 16'h002A)
+                $fatal(1, "ERRORE: DMA %h %h", vic.rSCREEN[5],
+                       memory.mem[16'h0405]);
+            write_block(8'hA7, 16'h0005, 8'h21);     // solo video
+            write_block(8'hA7, 16'h0805, 8'h07);     // colore
+            #20_000;
+            if (vic.rSCREEN[5] !== 8'h21 || vic.rCOLOR[5] !== 4'h7)
+                $fatal(1, "ERRORE: video %h %h", vic.rSCREEN[5], vic.rCOLOR[5]);
+            send(8'hA8);
+            #3_000_000;
+            if (vic.rSCREEN[5] !== 8'h2A || vic.rSCREEN[0] !== 8'h5A ||
+                vic.rCOLOR[5] !== dut.rCOL[5])
+                $fatal(1, "ERRORE: ridisegno %h %h", vic.rSCREEN[5],
+                       vic.rSCREEN[0]);
+            keys_state(64'd0, 8'd0);
             $display("RISULTATO: SISTEMA SUPERATO");
             $finish;
         end
@@ -253,6 +308,11 @@ module tb_C64_CPU;
         end
         if (!ready_on_screen(0)) $fatal(1, "ERRORE: READY. non compare");
         #20_000_000;
+
+        if ($value$plusargs("stream=%s", file)) begin
+            play;
+            $finish;
+        end
 
         // PRINT 2+2
         type_key(41, 0); type_key(17, 0); type_key(33, 0); type_key(39, 0);
@@ -282,7 +342,7 @@ module tb_C64_CPU;
     end
 
     initial begin
-        #9_000_000_000.0;
+        #20_000_000_000.0;
         $fatal(1, "ERRORE: timeout");
     end
 
