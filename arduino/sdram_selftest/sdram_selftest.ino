@@ -6,6 +6,9 @@
 //                   Esc = RUN/STOP, F9 = RUN/STOP+RESTORE, F12 = reset,
 //                   Ctrl sinistro = CTRL, Alt sinistro = tasto Commodore.
 //                   F10 = menu dei programmi (.PRG e .D64 in /c64).
+//                   F11 = joystick in porta 2 (Maiusc+F11 = porta 1),
+//                   di nuovo F11 per tornare alle frecce. Con il joystick:
+//                   frecce = direzioni, Ctrl destro o AltGr = fuoco.
 //                   Serve la libreria "USB Host Library SAMD".
 //                   Il monitor seriale non c'e'. Per ricaricare lo sketch
 //                   premere due volte il tasto reset della scheda.
@@ -306,6 +309,8 @@ void disegnaMenu() {
 
 void apriMenu() {
   menuAperto = true;
+  uint8_t joy[2] = { 0xA9, 0 };
+  Serial1.write(joy, sizeof(joy));
   invia(0, F_FERMA);
   delay(5);
   elencaFile();
@@ -625,6 +630,7 @@ const uint8_t LETTERE[26] = {
 struct Stato {
   uint64_t tasti;
   uint8_t comandi;
+  uint8_t joystick;            // bit 0-4 su giu' sx dx fuoco, 7 = porta 1
 };
 
 const int CODA = 16;
@@ -632,10 +638,10 @@ Stato coda[CODA];
 volatile int primo = 0, ultimo = 0;
 bool tastoGiu = false;
 
-void accoda(uint64_t tasti, uint8_t comandi) {
+void accoda(uint64_t tasti, uint8_t comandi, uint8_t joystick) {
   int dopo = (ultimo + 1) % CODA;
   if (dopo == primo) ultimo = (ultimo + CODA - 1) % CODA;   // piena: sovrascrive
-  coda[ultimo] = { tasti, comandi };
+  coda[ultimo] = { tasti, comandi, joystick };
   ultimo = (ultimo + 1) % CODA;
 }
 
@@ -648,6 +654,8 @@ class Lettore : public HIDReportParser {
   bool bloccoMaiusc = false;
   bool capsPrima = false;
   bool f9Prima = false;
+  uint8_t porta = 0;           // 0 = niente joystick, 1 o 2
+  bool f11Prima = false;
   uint8_t prima[6] = { 0 };
   bool attendiRilascio = false;
 
@@ -699,16 +707,26 @@ class Lettore : public HIDReportParser {
     bool shiftSin = buf[0] & 0x02;
     bool shiftDes = buf[0] & 0x20;
     bool maiusc = shiftSin || shiftDes;
-    bool altGr = buf[0] & 0x40;
 
     uint64_t tasti = 0;
-    uint8_t comandi = 0;
+    uint8_t comandi = 0, joy = 0;
     bool serveShift = false, altri = false, caps = false, f9 = false;
+    bool f11 = false;
+
+    for (int i = 2; i < 8; i++)
+      if (buf[i] == 0x44) f11 = true;
+    if (f11 && !f11Prima) porta = porta ? 0 : maiusc ? 1 : 2;
+    f11Prima = f11;
+    bool altGr = !porta && (buf[0] & 0x40);
 
     for (int i = 2; i < 8; i++) {
       uint8_t k = buf[i];
       uint16_t t = NESSUNO;
-      if (k == 0) continue;
+      if (k == 0 || k == 0x44) continue;
+      if (porta && k >= 0x4F && k <= 0x52) {   // frecce = joystick
+        joy |= k == 0x52 ? 1 : k == 0x51 ? 2 : k == 0x50 ? 4 : 8;
+        continue;
+      }
       if (k >= 0x04 && k <= 0x1D) {
         t = LETTERE[k - 0x04];
         if (maiusc || bloccoMaiusc) t |= MAIUSC;
@@ -735,21 +753,24 @@ class Lettore : public HIDReportParser {
       if (shiftSin) tasti |= bitTasto(TASTO_SHIFT);
       if (shiftDes) tasti |= bitTasto(52);
     }
-    if (buf[0] & 0x11) tasti |= bitTasto(58);     // Ctrl = CTRL
+    // col joystick il Ctrl destro e AltGr fanno fuoco
+    if (porta && (buf[0] & 0x50)) joy |= 16;
+    if (buf[0] & (porta ? 0x01 : 0x11)) tasti |= bitTasto(58);   // CTRL
     if (buf[0] & 0x04) tasti |= bitTasto(61);     // Alt = tasto Commodore
 
     if (caps && !capsPrima) bloccoMaiusc = !bloccoMaiusc;
     capsPrima = caps;
 
     if (f9 && !f9Prima) {                    // RUN/STOP, poi RESTORE
-      accoda(tasti | bitTasto(63), 0);
-      accoda(tasti | bitTasto(63), 0);
-      accoda(tasti | bitTasto(63), 1);
+      accoda(tasti | bitTasto(63), 0, 0);
+      accoda(tasti | bitTasto(63), 0, 0);
+      accoda(tasti | bitTasto(63), 1, 0);
     }
     f9Prima = f9;
 
-    tastoGiu = tasti != 0 || comandi != 0 || f9;
-    accoda(tasti, comandi);
+    if (porta == 1) joy |= 0x80;
+    tastoGiu = tasti != 0 || comandi != 0 || f9 || (joy & 0x1F);
+    accoda(tasti, comandi, joy);
   }
 };
 
@@ -764,6 +785,8 @@ void inviaCoda() {
   Stato st = coda[primo];
   primo = (primo + 1) % CODA;
   invia(st.tasti, st.comandi);
+  uint8_t joy[2] = { 0xA9, st.joystick };
+  Serial1.write(joy, sizeof(joy));
   quando = millis();
 }
 
