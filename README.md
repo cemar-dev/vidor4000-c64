@@ -4,7 +4,7 @@ Hardware emulator of the Commodore 64 for the **Arduino MKR Vidor 4000**, implem
 
 The goal is a Commodore 64 that can be used on an HDMI TV, with a USB keyboard, a PlayStation 4 controller and programs loaded from a microSD card.
 
-> **Work in progress:** BASIC works with a USB keyboard, programs load from microSD and text-based screens display correctly. Sprites, bitmap graphics, sound and the controller are still missing, so most games are not playable yet.
+> **Work in progress:** BASIC works with a USB keyboard, programs load from microSD and some games using character graphics and sprites are playable with the keyboard as a joystick. Bitmap graphics, sound and the controller are still missing, so many games do not work yet.
 
 ## Project status
 
@@ -23,8 +23,8 @@ The goal is a Commodore 64 that can be used on an HDMI TV, with a USB keyboard, 
 | Sync between the C64 raster and the HDMI video | works on the board |
 | VIC-II: 40×25 text mode, custom character sets, video banks | works on the board |
 | VIC-II: multicolor text and extended background color | tested in simulation |
-| Joystick emulated with the keyboard | implemented, only partly tested on the board |
-| VIC-II: sprites and collisions | to do |
+| Joystick emulated with the keyboard | works on the board |
+| VIC-II: sprites and collisions | works on the board |
 | VIC-II: bitmap modes, smooth scrolling | to do |
 | Rest of the CIA chips | to do |
 | SID (sound) | to do |
@@ -123,7 +123,7 @@ Current limitations:
 
 - the program must be a single file: programs that load further parts from disk do not work;
 - no fast loaders or copy protections (that would require emulating the 1541 drive);
-- sprites and bitmap modes are not drawn yet, so many games miss characters and objects or show nothing.
+- bitmap modes and smooth scrolling are not implemented yet, so some games look wrong or show nothing.
 
 ## What you see
 
