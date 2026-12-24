@@ -1,6 +1,7 @@
 /*
- * VIC-II, modi testo 40x25 (normale, multicolore, sfondo esteso) su
- * 720x576 a 50 Hz. Ogni punto del C64 occupa 2x2 pixel.
+ * VIC-II, modi testo 40x25 (normale, multicolore, sfondo esteso) e
+ * 8 sprite con le loro collisioni, su 720x576 a 50 Hz. Ogni punto del
+ * C64 occupa 2x2 pixel.
  * Le righe arrivano dalla RAM del C64 (VIC_FETCH). La copia di $0400
  * tenuta qui serve al menu (iMENU), che scrive solo sul video.
  * La RAM colore e la ROM caratteri sono copie locali.
@@ -34,6 +35,20 @@ module VIC_TEXT
     input     [15:0] iLB_DATA,
     input      [4:0] iMODE0,       // {acceso, esteso, multic., ROM, meta'}
     input      [4:0] iMODE1,
+
+    // sprite delle due righe (VIC_FETCH) e i due colori comuni
+    input            iSP_WE,
+    input      [3:0] iSP_ADDR,
+    input     [39:0] iSP_DATA,
+    input      [7:0] iSP_ACT0,
+    input      [7:0] iSP_ACT1,
+    input      [3:0] iSPR_MC0,     // $D025
+    input      [3:0] iSPR_MC1,     // $D026
+
+    // collisioni di una riga, per la CPU: valide al cambio di oCOLL
+    output reg       oCOLL,
+    output reg [7:0] oCOLL_SS,     // $D01E
+    output reg [7:0] oCOLL_SB,     // $D01F
 
     // lato video (27 MHz)
     input            iCLK,
@@ -241,8 +256,150 @@ module VIC_TEXT
     // con il colore senza bit 3, in multicolore restano 8 colori
     wire [3:0] wINK = rMCM ? {1'b0, rFG2[2:0]} : rFG2;
 
+    // ------------------------------------------------------------
+    // sprite: stesso ritardo del testo (tre stadi)
+    // ------------------------------------------------------------
+    reg [639:0] rSPD;               // 2 righe x 8 sprite x 40 bit
+    reg [8:0]   rPX1;
+    reg [3:0]   rSPMC0A, rSPMC0, rSPMC1A, rSPMC1;
+
+    always @(posedge iLB_CLK)
+        if (iSP_WE)
+            rSPD[iSP_ADDR * 40 +: 40] <= iSP_DATA;
+
+    wire [7:0] wACT = rBANK1 ? iSP_ACT1 : iSP_ACT0;
+
+    wire [15:0] wSPIX;              // 2 bit per sprite, 0 = trasparente
+    wire [31:0] wSCOL;
+    wire [7:0]  wSPRIO;
+
+    always @(posedge iCLK)
+    begin
+        rPX1    <= wPX[9:1];
+        rSPMC0A <= iSPR_MC0;
+        rSPMC0  <= rSPMC0A;
+        rSPMC1A <= iSPR_MC1;
+        rSPMC1  <= rSPMC1A;
+    end
+
+    genvar g;
+    generate
+        for (g = 0; g < 8; g = g + 1)
+        begin : sprite
+            wire [39:0] wD = rBANK1 ? rSPD[(8 + g) * 40 +: 40]
+                                    : rSPD[g * 40 +: 40];
+            // punto dello sprite sotto il pixel: X = 24 e' il bordo
+            wire [9:0] wOFF = {1'b0, rPX1} + 10'd24 - {1'b0, wD[39:31]};
+
+            reg        rHIT, rMUL, rPRI;
+            reg [4:0]  rIDX;
+            reg [23:0] rD;
+            reg [3:0]  rC;
+
+            always @(posedge iCLK)
+            begin
+                rHIT <= wACT[g] && wOFF < (wD[25] ? 10'd48 : 10'd24);
+                rIDX <= wD[25] ? wOFF[5:1] : wOFF[4:0];
+                rD   <= wD[23:0];
+                rC   <= wD[30:27];
+                rMUL <= wD[26];
+                rPRI <= wD[24];
+            end
+
+            wire [4:0] wBIT  = 5'd23 - rIDX;
+            wire [1:0] wTWO  = {rD[{wBIT[4:1], 1'b1}], rD[{wBIT[4:1], 1'b0}]};
+            wire [1:0] wPIXEL = !rHIT ? 2'd0 :
+                                rMUL ? wTWO : {rD[wBIT], 1'b0};
+
+            reg [1:0] rPIXEL;
+            reg [3:0] rCOL3;
+            reg       rPRI3;
+
+            always @(posedge iCLK)
+            begin
+                rPIXEL <= wPIXEL;
+                rCOL3  <= rC;
+                rPRI3  <= rPRI;
+            end
+
+            assign wSPIX[2*g +: 2] = rPIXEL;
+            assign wSCOL[4*g +: 4] = rCOL3;
+            assign wSPRIO[g]       = rPRI3;
+        end
+    endgenerate
+
+    // vince lo sprite col numero piu' basso
+    reg [7:0] wOPAQUE;
+    reg       wSANY, wSBEHIND;
+    reg [3:0] wSINK;
+    integer   k;
+
+    always @*
+    begin
+        wSANY    = 1'b0;
+        wSBEHIND = 1'b0;
+        wSINK    = 4'd0;
+
+        for (k = 7; k >= 0; k = k - 1)
+        begin
+            wOPAQUE[k] = wSPIX[2*k +: 2] != 2'd0;
+
+            if (wOPAQUE[k])
+            begin
+                wSANY    = 1'b1;
+                wSBEHIND = wSPRIO[k];
+                wSINK    = wSPIX[2*k +: 2] == 2'd1 ? rSPMC0 :
+                           wSPIX[2*k +: 2] == 2'd3 ? rSPMC1 :
+                           wSCOL[4*k +: 4];
+            end
+        end
+    end
+
+    // disegno in primo piano (per priorita' e collisioni): in
+    // multicolore le coppie 00 e 01 contano come sfondo
+    wire wFG   = wMULTI ? wPAIR[1] : wDOT;
+    wire wVIS  = rWIN2 && rDEN && !rMENU2;
+    wire wSHOW = wVIS && wSANY && !(wSBEHIND && wFG);
+
     wire [3:0] wINDEX = (!rWIN2 || !rDEN) ? rBORDER2 :
+                        wSHOW ? wSINK :
                         wMULTI ? wMC : wDOT ? wINK : wPAPER;
+
+    // collisioni: si raccolgono per una riga del C64 (due righe video)
+    // e si passano alla CPU dopo l'ultimo punto
+    reg [7:0] rHITSS, rHITSB, rACCSS, rACCSB;
+    wire      wTWICE = (wOPAQUE & (wOPAQUE - 8'd1)) != 8'd0;
+
+    initial oCOLL = 1'b0;
+
+    always @(posedge iCLK)
+    begin
+        rHITSS <= (wVIS && wTWICE) ? wOPAQUE : 8'd0;
+        rHITSB <= (wVIS && wFG) ? wOPAQUE : 8'd0;
+
+        if (iRESET)
+        begin
+            rACCSS <= 8'd0;
+            rACCSB <= 8'd0;
+        end
+        else if (rX == 10'd760 && rY[0])
+        begin
+            if ((rACCSS | rACCSB) != 8'd0)
+            begin
+                oCOLL_SS <= rACCSS;
+                oCOLL_SB <= rACCSB;
+                oCOLL    <= ~oCOLL;
+            end
+
+            rACCSS <= 8'd0;
+            rACCSB <= 8'd0;
+        end
+        else
+        begin
+            rACCSS <= rACCSS | rHITSS;
+            rACCSB <= rACCSB | rHITSB;
+        end
+    end
 
     // palette del C64 (valori di Pepto)
     reg [23:0] rRGB;

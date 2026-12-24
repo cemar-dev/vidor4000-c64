@@ -227,6 +227,17 @@ wire        wLB_WE;
 wire [6:0]  wLB_ADDR;
 wire [15:0] wLB_DATA;
 wire [4:0]  wMODE0, wMODE1;
+wire [71:0] wSPR_X;
+wire [63:0] wSPR_Y;
+wire [7:0]  wSPR_EN, wSPR_YEXP, wSPR_PRIO, wSPR_MC, wSPR_XEXP;
+wire [3:0]  wSPR_MC0, wSPR_MC1;
+wire [31:0] wSPR_COL;
+wire        wSP_WE;
+wire [3:0]  wSP_ADDR;
+wire [39:0] wSP_DATA;
+wire [7:0]  wSP_ACT0, wSP_ACT1;
+wire        wCOLL;
+wire [7:0]  wCOLL_SS, wCOLL_SB;
 wire        wDMA_WR, wDMA_VIDEO, wREDRAW;
 wire [15:0] wDMA_ADDR;
 wire [7:0]  wDMA_DATA;
@@ -291,6 +302,19 @@ C64_CORE CORE_inst
     .oBACK1     (wBACK1),
     .oBACK2     (wBACK2),
     .oBACK3     (wBACK3),
+    .oSPR_X      (wSPR_X),
+    .oSPR_Y      (wSPR_Y),
+    .oSPR_EN     (wSPR_EN),
+    .oSPR_YEXP   (wSPR_YEXP),
+    .oSPR_PRIO   (wSPR_PRIO),
+    .oSPR_MC     (wSPR_MC),
+    .oSPR_XEXP   (wSPR_XEXP),
+    .oSPR_COL    (wSPR_COL),
+    .oSPR_MC0    (wSPR_MC0),
+    .oSPR_MC1    (wSPR_MC1),
+    .iCOLL      (wCOLL),
+    .iCOLL_SS   (wCOLL_SS),
+    .iCOLL_SB   (wCOLL_SB),
     .oM_TOGGLE  (wM_TOGGLE),
     .oM_WRITE   (wM_WRITE),
     .oM_ADDR    (wM_ADDR),
@@ -418,7 +442,20 @@ VIC_FETCH FETCH_inst
     .oLB_ADDR  (wLB_ADDR),
     .oLB_DATA  (wLB_DATA),
     .oMODE0    (wMODE0),
-    .oMODE1    (wMODE1)
+    .oMODE1    (wMODE1),
+    .iSPR_X     (wSPR_X),
+    .iSPR_Y     (wSPR_Y),
+    .iSPR_EN    (wSPR_EN),
+    .iSPR_YEXP  (wSPR_YEXP),
+    .iSPR_PRIO  (wSPR_PRIO),
+    .iSPR_MC    (wSPR_MC),
+    .iSPR_XEXP  (wSPR_XEXP),
+    .iSPR_COL   (wSPR_COL),
+    .oSP_WE    (wSP_WE),
+    .oSP_ADDR  (wSP_ADDR),
+    .oSP_DATA  (wSP_DATA),
+    .oSP_ACT0  (wSP_ACT0),
+    .oSP_ACT1  (wSP_ACT1)
 );
 
 VIC_TEXT VIC_inst
@@ -448,6 +485,16 @@ VIC_TEXT VIC_inst
     .iLB_DATA   (wLB_DATA),
     .iMODE0     (wMODE0),
     .iMODE1     (wMODE1),
+    .iSP_WE     (wSP_WE),
+    .iSP_ADDR   (wSP_ADDR),
+    .iSP_DATA   (wSP_DATA),
+    .iSP_ACT0   (wSP_ACT0),
+    .iSP_ACT1   (wSP_ACT1),
+    .iSPR_MC0   (wSPR_MC0),
+    .iSPR_MC1   (wSPR_MC1),
+    .oCOLL      (wCOLL),
+    .oCOLL_SS   (wCOLL_SS),
+    .oCOLL_SB   (wCOLL_SB),
     .iCLK   (wCLK_PIXEL),
     .iRESET (rVIDEO_RESET_PIPE[3]),
     .oRED   (wRED),

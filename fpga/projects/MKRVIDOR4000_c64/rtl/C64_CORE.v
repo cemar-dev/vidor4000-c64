@@ -64,6 +64,23 @@ module C64_CORE
     output reg [3:0]  oBACK2,
     output reg [3:0]  oBACK3,
 
+    // sprite
+    output reg [71:0] oSPR_X,       // 8 posizioni da 9 bit
+    output reg [63:0] oSPR_Y,
+    output reg [7:0]  oSPR_EN,      // $D015
+    output reg [7:0]  oSPR_YEXP,    // $D017
+    output reg [7:0]  oSPR_PRIO,    // $D01B
+    output reg [7:0]  oSPR_MC,      // $D01C
+    output reg [7:0]  oSPR_XEXP,    // $D01D
+    output reg [3:0]  oSPR_MC0,     // $D025
+    output reg [3:0]  oSPR_MC1,     // $D026
+    output reg [31:0] oSPR_COL,     // $D027-$D02E
+
+    // collisioni dal video: valide quando iCOLL cambia
+    input             iCOLL,
+    input      [7:0]  iCOLL_SS,
+    input      [7:0]  iCOLL_SB,
+
     // RAM del C64 (C64_RAM, altro clock)
     output reg        oM_TOGGLE,
     output reg        oM_WRITE,
@@ -398,6 +415,7 @@ module C64_CORE
     // ------------------------------------------------------------
     reg [8:0] rCOMPARE;
     reg       rRFLAG, rRMASK;
+    integer   s;
 
     wire       wLINE_END = (rCYCLE == 6'd62);
     wire [8:0] wNEXT     = (rRASTER == 9'd311) ? 9'd0 : rRASTER + 1'b1;
@@ -420,6 +438,16 @@ module C64_CORE
             oBACK1   <= 4'd0;
             oBACK2   <= 4'd0;
             oBACK3   <= 4'd0;
+            oSPR_X    <= 72'd0;
+            oSPR_Y    <= 64'd0;
+            oSPR_EN   <= 8'd0;
+            oSPR_YEXP <= 8'd0;
+            oSPR_PRIO <= 8'd0;
+            oSPR_MC   <= 8'd0;
+            oSPR_XEXP <= 8'd0;
+            oSPR_MC0  <= 4'd0;
+            oSPR_MC1  <= 4'd0;
+            oSPR_COL  <= 32'd0;
         end
         else if (rENABLE)
         begin
@@ -427,7 +455,26 @@ module C64_CORE
 
             if (wWE && wSEL_VIC)
             begin
+                for (s = 0; s < 8; s = s + 1)
+                begin
+                    if (wADDR[5:0] == 2*s)
+                        oSPR_X[9*s +: 8] <= wDOUT;
+                    if (wADDR[5:0] == 2*s + 1)
+                        oSPR_Y[8*s +: 8] <= wDOUT;
+                    if (wADDR[5:0] == 6'h10)
+                        oSPR_X[9*s + 8] <= wDOUT[s];
+                    if (wADDR[5:0] == 6'h27 + s)
+                        oSPR_COL[4*s +: 4] <= wDOUT[3:0];
+                end
+
                 case (wADDR[5:0])
+                    6'h15: oSPR_EN   <= wDOUT;
+                    6'h17: oSPR_YEXP <= wDOUT;
+                    6'h1B: oSPR_PRIO <= wDOUT;
+                    6'h1C: oSPR_MC   <= wDOUT;
+                    6'h1D: oSPR_XEXP <= wDOUT;
+                    6'h25: oSPR_MC0  <= wDOUT[3:0];
+                    6'h26: oSPR_MC1  <= wDOUT[3:0];
                     6'h11:
                     begin
                         rCOMPARE[8] <= wDOUT[7];
@@ -460,6 +507,59 @@ module C64_CORE
             end
         end
     end
+
+    // ------------------------------------------------------------
+    // collisioni degli sprite: si sommano fino alla lettura
+    // ------------------------------------------------------------
+    reg [2:0] rCOLL;
+    reg [7:0] rD01E, rD01F;
+    reg       rSSFLAG, rSBFLAG, rSSMASK, rSBMASK;
+
+    wire wCOLL  = rCOLL[2] != rCOLL[1];
+    wire wRD_SS = rENABLE && !wWE && wSEL_VIC && wADDR[5:0] == 6'h1E;
+    wire wRD_SB = rENABLE && !wWE && wSEL_VIC && wADDR[5:0] == 6'h1F;
+
+    always @(posedge iCLK)
+    begin
+        rCOLL <= {rCOLL[1:0], iCOLL};
+
+        if (iRESET)
+        begin
+            rD01E   <= 8'd0;
+            rD01F   <= 8'd0;
+            rSSFLAG <= 1'b0;
+            rSBFLAG <= 1'b0;
+            rSSMASK <= 1'b0;
+            rSBMASK <= 1'b0;
+        end
+        else
+        begin
+            rD01E <= (wRD_SS ? 8'd0 : rD01E) | (wCOLL ? iCOLL_SS : 8'd0);
+            rD01F <= (wRD_SB ? 8'd0 : rD01F) | (wCOLL ? iCOLL_SB : 8'd0);
+
+            if (rENABLE && wWE && wSEL_VIC && wADDR[5:0] == 6'h19)
+            begin
+                if (wDOUT[1]) rSBFLAG <= 1'b0;
+                if (wDOUT[2]) rSSFLAG <= 1'b0;
+            end
+
+            if (rENABLE && wWE && wSEL_VIC && wADDR[5:0] == 6'h1A)
+            begin
+                rSBMASK <= wDOUT[1];
+                rSSMASK <= wDOUT[2];
+            end
+
+            // l'interrupt scatta alla prima collisione
+            if (wCOLL && iCOLL_SS != 8'd0 && rD01E == 8'd0)
+                rSSFLAG <= 1'b1;
+
+            if (wCOLL && iCOLL_SB != 8'd0 && rD01F == 8'd0)
+                rSBFLAG <= 1'b1;
+        end
+    end
+
+    wire wVIC_IRQ = (rRFLAG && rRMASK) || (rSBFLAG && rSBMASK) ||
+                    (rSSFLAG && rSSMASK);
 
     // ------------------------------------------------------------
     // CIA1 (porte e timer A) e CIA2 (porte)
@@ -551,7 +651,7 @@ module C64_CORE
     // bit 0-1 della porta A, invertiti; come ingressi valgono 1
     assign oBANK = ~(rPRA2[1:0] | ~rDDRA2[1:0]);
 
-    assign wIRQ = (rTAFLAG && rTAMASK) || (rRFLAG && rRMASK);
+    assign wIRQ = (rTAFLAG && rTAMASK) || wVIC_IRQ;
 
     reg [7:0] wVIC_Q, wCIA1_Q, wCIA2_Q;
 
@@ -586,7 +686,9 @@ module C64_CORE
         case (wADDR[5:0])
             6'h11:   wVIC_Q = {rRASTER[8], rVREG_Q[6:0]};
             6'h12:   wVIC_Q = rRASTER[7:0];
-            6'h19:   wVIC_Q = {rRFLAG && rRMASK, 6'b111000, rRFLAG};
+            6'h19:   wVIC_Q = {wVIC_IRQ, 4'b1110, rSSFLAG, rSBFLAG, rRFLAG};
+            6'h1E:   wVIC_Q = rD01E;
+            6'h1F:   wVIC_Q = rD01F;
             default: wVIC_Q = rVREG_Q;
         endcase
 

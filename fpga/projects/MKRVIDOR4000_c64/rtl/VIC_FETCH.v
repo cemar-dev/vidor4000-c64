@@ -4,6 +4,8 @@
  * anticipo: qui si leggono dalla SDRAM i 40 codici dello schermo e,
  * se i caratteri stanno in RAM, anche i 40 byte del loro disegno.
  * Se invece sono quelli della ROM li pesca il video dalla sua copia.
+ * Poi, per ogni sprite che passa sulla riga, si leggono il puntatore
+ * (in coda allo schermo, da +$3F8) e i 3 byte del disegno.
  */
 module VIC_FETCH
 (
@@ -20,6 +22,16 @@ module VIC_FETCH
     input      [7:0]  iD018,
     input      [1:0]  iBANK,        // 0 = $0000 ... 3 = $C000
 
+    // sprite: 8 posizioni X da 9 bit, 8 Y, poi un bit per sprite
+    input      [71:0] iSPR_X,
+    input      [63:0] iSPR_Y,
+    input      [7:0]  iSPR_EN,
+    input      [7:0]  iSPR_YEXP,
+    input      [7:0]  iSPR_XEXP,
+    input      [7:0]  iSPR_MC,
+    input      [7:0]  iSPR_PRIO,
+    input      [31:0] iSPR_COL,
+
     // RAM, attraverso C64_RAM
     output reg        oREQ,
     output reg [15:0] oADDR,
@@ -34,13 +46,39 @@ module VIC_FETCH
     // modo di ciascuno dei due buffer:
     // {schermo acceso, sfondo esteso, multicolore, ROM, meta' della ROM}
     output reg [4:0]  oMODE0,
-    output reg [4:0]  oMODE1
+    output reg [4:0]  oMODE1,
+
+    // sprite delle due righe: {banco, numero} =
+    // {X, colore, multicolore, largo, dietro, 24 punti}
+    output reg        oSP_WE,
+    output reg [3:0]  oSP_ADDR,
+    output reg [39:0] oSP_DATA,
+    output reg [7:0]  oSP_ACT0,     // sprite presenti sulla riga
+    output reg [7:0]  oSP_ACT1
 );
 
-    localparam [1:0] S_IDLE = 2'd0, S_NEXT = 2'd1,
-                     S_CODE = 2'd2, S_GLYPH = 2'd3;
+    localparam [2:0] S_IDLE = 3'd0, S_NEXT = 3'd1,
+                     S_CODE = 3'd2, S_GLYPH = 3'd3,
+                     S_SPR = 3'd4, S_PTR = 3'd5, S_DATA = 3'd6;
 
-    reg [1:0] rSTATE;
+    reg [2:0] rSTATE;
+
+    reg [71:0] rSXA, rSX;
+    reg [63:0] rSYA, rSY;
+    reg [7:0]  rENA, rEN, rYEA, rYE, rXEA, rXE, rMCA, rMC, rPRA, rPR;
+    reg [31:0] rSCA, rSC;
+    reg [3:0]  rN;                  // sprite in esame
+    reg [1:0]  rBYTE;
+    reg [7:0]  rPTR;
+    reg [15:0] rDOTS;
+
+    // riga dello sprite: la sua prima riga compare a Y+1
+    wire [9:0] wDY = {2'b00, rLINE} + 10'd50 -
+                     {2'b00, rSY[8*rN[2:0] +: 8]};
+    wire       wHIT = rEN[rN[2:0]] && wDEN &&
+                      wDY < (rYE[rN[2:0]] ? 10'd42 : 10'd21);
+    wire [4:0] wSROW = rYE[rN[2:0]] ? wDY[5:1] : wDY[4:0];
+    wire [5:0] wOFFSET = {wSROW, 1'b0} + {1'b0, wSROW};     // riga*3
     reg [2:0] rSYNC;
     reg [7:0] rD011A, rD011, rD016A, rD016, rD018A, rD018;
     reg [1:0] rBANKA, rBANK;
@@ -67,6 +105,15 @@ module VIC_FETCH
         rD018A <= iD018;
         rBANKA <= iBANK;
         oLB_WE <= 1'b0;
+        oSP_WE <= 1'b0;
+        rSXA <= iSPR_X;
+        rSYA <= iSPR_Y;
+        rENA <= iSPR_EN;
+        rYEA <= iSPR_YEXP;
+        rXEA <= iSPR_XEXP;
+        rMCA <= iSPR_MC;
+        rPRA <= iSPR_PRIO;
+        rSCA <= iSPR_COL;
 
         if (iRESET)
         begin
@@ -74,6 +121,8 @@ module VIC_FETCH
             oREQ   <= 1'b0;
             oMODE0 <= 5'd0;
             oMODE1 <= 5'd0;
+            oSP_ACT0 <= 8'd0;
+            oSP_ACT1 <= 8'd0;
         end
         else
             case (rSTATE)
@@ -85,8 +134,22 @@ module VIC_FETCH
                         rD016  <= rD016A;
                         rD018  <= rD018A;
                         rBANK  <= rBANKA;
+                        rSX    <= rSXA;
+                        rSY    <= rSYA;
+                        rEN    <= rENA;
+                        rYE    <= rYEA;
+                        rXE    <= rXEA;
+                        rMC    <= rMCA;
+                        rPR    <= rPRA;
+                        rSC    <= rSCA;
                         rCOL   <= 6'd0;
+                        rN     <= 4'd0;
                         rSTATE <= S_NEXT;
+
+                        if (iLINE[0])
+                            oSP_ACT1 <= 8'd0;
+                        else
+                            oSP_ACT0 <= 8'd0;
                     end
 
                 S_NEXT:
@@ -100,7 +163,7 @@ module VIC_FETCH
                     end
 
                     if (rCOL == 6'd40 || !wDEN)
-                        rSTATE <= S_IDLE;
+                        rSTATE <= S_SPR;
                     else
                     begin
                         oADDR  <= {rBANK, rD018[7:4], wCELL};
@@ -140,6 +203,59 @@ module VIC_FETCH
                         rCOL     <= rCOL + 1'b1;
                         rSTATE   <= S_NEXT;
                     end
+
+                S_SPR:
+                    if (rN == 4'd8)
+                        rSTATE <= S_IDLE;
+                    else if (wHIT)
+                    begin
+                        oADDR  <= {rBANK, rD018[7:4], 7'h7F, rN[2:0]};
+                        oREQ   <= 1'b1;
+                        rSTATE <= S_PTR;
+                    end
+                    else
+                        rN <= rN + 1'b1;
+
+                S_PTR:
+                    if (iDONE)
+                    begin
+                        rPTR   <= iDATA;
+                        rBYTE  <= 2'd0;
+                        oADDR  <= {rBANK, iDATA, wOFFSET};
+                        rSTATE <= S_DATA;
+                    end
+
+                S_DATA:
+                    if (iDONE)
+                    begin
+                        rDOTS <= {rDOTS[7:0], iDATA};
+
+                        if (rBYTE == 2'd2)
+                        begin
+                            oREQ     <= 1'b0;
+                            oSP_WE   <= 1'b1;
+                            oSP_ADDR <= {rLINE[0], rN[2:0]};
+                            oSP_DATA <= {rSX[9*rN[2:0] +: 9],
+                                         rSC[4*rN[2:0] +: 4],
+                                         rMC[rN[2:0]], rXE[rN[2:0]],
+                                         rPR[rN[2:0]], rDOTS, iDATA};
+
+                            if (rLINE[0])
+                                oSP_ACT1[rN[2:0]] <= 1'b1;
+                            else
+                                oSP_ACT0[rN[2:0]] <= 1'b1;
+
+                            rN     <= rN + 1'b1;
+                            rSTATE <= S_SPR;
+                        end
+                        else
+                        begin
+                            rBYTE <= rBYTE + 1'b1;
+                            oADDR <= {rBANK, rPTR, wOFFSET + rBYTE + 6'd1};
+                        end
+                    end
+
+                default: rSTATE <= S_IDLE;
             endcase
     end
 
