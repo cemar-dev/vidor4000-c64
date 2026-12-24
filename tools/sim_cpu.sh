@@ -18,7 +18,9 @@ awk '/^module/ { split("", seen) }
      { print }' $W/cpu_raw.v > $W/cpu.v95
 
 # Verilator: molto piu' veloce di Icarus su milioni di cicli
-verilator --binary --timing -j 2 --top-module tb_C64_CPU -Wno-fatal \
+FAST=0
+[ -z "$ROMS" ] || FAST=1
+verilator --binary --timing -j 2 --top-module tb_C64_CPU -Wno-fatal -GFAST=$FAST \
     +1364-2005ext+v95 --Mdir $W/obj -o tb $W/cpu.v95 C64_CORE.v ROM_LOADER.v KEYBOARD.v C64_RAM.v SDRAM_CTRL.v \
     VIC_TEXT.v ../sim/tb_SDRAM_CTRL.v ../sim/tb_C64_CPU.v > $W/verilator.log 2>&1 \
     || { cat $W/verilator.log; exit 1; }
