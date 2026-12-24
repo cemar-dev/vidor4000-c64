@@ -41,7 +41,21 @@ module tb_C64_CPU;
     wire [1:0]  bank;
     wire [3:0]  back1, back2, back3;
 
-    VIC_FETCH fetch (.iCLK(mclk), .iRESET(reset), .iLINE_REQ(line_req),
+    wire [71:0] spr_x;
+    wire [63:0] spr_y;
+    wire [7:0]  spr_en, spr_yexp, spr_prio, spr_mc, spr_xexp;
+    wire [3:0]  spr_mc0, spr_mc1;
+    wire [31:0] spr_col;
+    wire        sp_we, coll;
+    wire [3:0]  sp_addr;
+    wire [39:0] sp_data;
+    wire [7:0]  sp_act0, sp_act1, coll_ss, coll_sb;
+
+    VIC_FETCH fetch (.iSPR_X(spr_x), .iSPR_Y(spr_y), .iSPR_EN(spr_en),
+        .iSPR_YEXP(spr_yexp), .iSPR_XEXP(spr_xexp), .iSPR_MC(spr_mc),
+        .iSPR_PRIO(spr_prio), .iSPR_COL(spr_col), .oSP_WE(sp_we),
+        .oSP_ADDR(sp_addr), .oSP_DATA(sp_data), .oSP_ACT0(sp_act0),
+        .oSP_ACT1(sp_act1), .iCLK(mclk), .iRESET(reset), .iLINE_REQ(line_req),
         .iLINE(line), .iD011(d011), .iD016(d016), .iD018(d018),
         .iBANK(bank), .oREQ(v_req), .oADDR(v_addr), .iDONE(v_done),
         .iDATA(v_data), .oLB_WE(lb_we), .oLB_ADDR(lb_addr),
@@ -101,6 +115,10 @@ module tb_C64_CPU;
         .iWR_ADDR(wr_addr), .iWR_DATA(wr_data), .iBORDER(border), .iBACK(back),
         .iCHARSET(charset), .iFONT_WR(rom_wr && rom_addr[14:12] == 3'b100),
         .iFONT_ADDR(rom_addr[11:0]), .iFONT_DATA(rom_data), .oFRAME(frame),
+        .iSP_WE(sp_we), .iSP_ADDR(sp_addr), .iSP_DATA(sp_data),
+        .iSP_ACT0(sp_act0), .iSP_ACT1(sp_act1), .iSPR_MC0(spr_mc0),
+        .iSPR_MC1(spr_mc1), .oCOLL(coll), .oCOLL_SS(coll_ss),
+        .oCOLL_SB(coll_sb),
         .iBACK1(back1), .iBACK2(back2), .iBACK3(back3), .iMENU(pause),
         .oLINE_REQ(line_req), .oLINE(line), .iLB_CLK(mclk), .iLB_WE(lb_we),
         .iLB_ADDR(lb_addr), .iLB_DATA(lb_data), .iMODE0(mode0),
@@ -113,6 +131,11 @@ C64_CORE #(.CPU_DIV(FAST ? 8 : 24), .LINE_CLKS(FAST ? 0 : 1536),
         .iCLK(clk), .iRESET(reset | ~init_done | ~loaded | c64_reset),
         .iKEYS(keys), .iRESTORE(restore), .iPAUSE(pause),
         .iJOY1(joy1), .iJOY2(joy2), .iFRAME(frame),
+        .oSPR_X(spr_x), .oSPR_Y(spr_y), .oSPR_EN(spr_en),
+        .oSPR_YEXP(spr_yexp), .oSPR_PRIO(spr_prio), .oSPR_MC(spr_mc),
+        .oSPR_XEXP(spr_xexp), .oSPR_MC0(spr_mc0), .oSPR_MC1(spr_mc1),
+        .oSPR_COL(spr_col), .iCOLL(coll), .iCOLL_SS(coll_ss),
+        .iCOLL_SB(coll_sb),
         .oD011(d011), .oD016(d016), .oD018(d018), .oBANK(bank),
         .oBACK1(back1), .oBACK2(back2), .oBACK3(back3),
         .iDMA_WR(dma_wr), .iDMA_VIDEO(dma_video), .iDMA_ADDR(dma_addr),
@@ -142,6 +165,28 @@ C64_CORE #(.CPU_DIV(FAST ? 8 : 24), .LINE_CLKS(FAST ? 0 : 1536),
             4'd14: rgb = 24'h6C5EB5; default: rgb = 24'h959595;
         endcase
     endfunction
+
+    // riga 0 della casella 5 con sopra uno sprite
+    task check_sprite(input [7:0] spr, input [7:0] bits, input [3:0] sc,
+                      input [3:0] fg, input integer behind);
+        integer x;
+        reg [3:0] c;
+        begin
+            @(negedge vs); @(negedge vs);
+            wait (vic.rY == 10'd88 && vic.rX == 10'd0);
+            wait (vic.rX == 10'd124);
+            for (x = 0; x < 8; x = x + 1) begin
+                @(negedge vclk);
+                c = (spr[7 - x] && !(behind != 0 && bits[7 - x])) ? sc :
+                    bits[7 - x] ? fg : back;
+                if ({r, g, b} !== rgb(c))
+                    $fatal(1, "ERRORE: sprite, punto %0d = %h, atteso %h",
+                           x, {r, g, b}, rgb(c));
+                @(negedge vclk);
+            end
+            $display("sprite corretto (dietro %0d)", behind);
+        end
+    endtask
 
     // controlla gli 8 punti della prima riga della casella 5
     task check_cell(input [7:0] bits, input [3:0] fg, input [3:0] bg1,
@@ -410,6 +455,36 @@ C64_CORE #(.CPU_DIV(FAST ? 8 : 24), .LINE_CLKS(FAST ? 0 : 1536),
             dut.oBACK2 = 4'd5;
             write_block(8'hA7, 16'h0805, 8'h0D);     // colore col bit 3
             check_cell(8'b10110100, 4'hD, 4'd2, 4'd5, 1);
+
+            // sprite 0 e 1 sopra la casella 5: la prima riga dello
+            // sprite ha i primi 4 punti accesi (X = 24 + 40, Y = 50)
+            dut.oD016 = 8'hC8;
+            keys_state(64'd0, 8'd4);
+            write_block(8'hA6, 16'h07F8, 8'hC0);
+            write_block(8'hA6, 16'h07F9, 8'hC0);
+            write_block(8'hA6, 16'h3000, 8'hF0);
+            write_block(8'hA6, 16'h3001, 8'h00);
+            write_block(8'hA6, 16'h3002, 8'h00);
+            #20_000;
+            keys_state(64'd0, 8'd0);
+            dut.oSPR_X[8:0]   = 9'd64;
+            dut.oSPR_Y[7:0]   = 8'd50;
+            dut.oSPR_COL[3:0] = 4'd7;
+            dut.oSPR_EN       = 8'h01;
+            check_sprite(8'b11110000, 8'b10110100, 4'd7, 4'hD, 0);
+            if (dut.rD01F !== 8'h01 || dut.rD01E !== 8'h00)
+                $fatal(1, "ERRORE: collisioni %h %h", dut.rD01E, dut.rD01F);
+
+            // dietro il disegno, e con un secondo sprite sovrapposto
+            dut.oSPR_PRIO      = 8'h01;
+            dut.oSPR_X[17:9]   = 9'd64;
+            dut.oSPR_Y[15:8]   = 8'd50;
+            dut.oSPR_COL[7:4]  = 4'd2;
+            dut.oSPR_EN        = 8'h03;
+            check_sprite(8'b11110000, 8'b10110100, 4'd7, 4'hD, 1);
+            if (dut.rD01E !== 8'h03 || dut.rD01F !== 8'h03)
+                $fatal(1, "ERRORE: collisioni %h %h", dut.rD01E, dut.rD01F);
+            dut.oSPR_EN = 8'h00;
             $display("RISULTATO: SISTEMA SUPERATO");
             $finish;
         end
