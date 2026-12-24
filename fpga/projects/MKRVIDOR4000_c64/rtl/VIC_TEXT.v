@@ -17,6 +17,7 @@ module VIC_TEXT
     input            iFONT_WR,     // caricamento caratteri
     input     [11:0] iFONT_ADDR,
     input      [7:0] iFONT_DATA,
+    output reg       oFRAME,       // cambia a ogni quadro (clock video)
 
     // lato video (27 MHz)
     input            iCLK,
@@ -46,6 +47,15 @@ module VIC_TEXT
             rY <= (rY == 10'd624) ? 10'd0 : rY + 1'b1;
         end
     end
+
+    // Segnale di quadro per la CPU. La riga raster 0 del C64 deve
+    // iniziare 51 righe prima del testo (riga video 88), e una riga del
+    // C64 dura due righe video: 88 - 102 = -14, cioe' la riga 611
+    initial oFRAME = 1'b0;
+
+    always @(posedge iCLK)
+        if (!iRESET && rX == 10'd0 && rY == 10'd611)
+            oFRAME <= ~oFRAME;
 
     // finestra di testo 640x400
     wire       wWINDOW = rX >= 10'd40 && rX < 10'd680 &&

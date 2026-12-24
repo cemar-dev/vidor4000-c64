@@ -9,6 +9,8 @@
  * $A7, indirizzo (basso, alto), n, n byte: scrive solo sul video
  *      (indirizzo 0-999 caratteri, +$800 colori).
  * $A8: ridisegna il video dalla memoria del C64.
+ * $A9, joystick: bit 0-4 = su, giu', sinistra, destra, fuoco;
+ *      bit 7 = porta 1 (altrimenti porta 2).
  */
 module KEYBOARD
 (
@@ -25,11 +27,14 @@ module KEYBOARD
     output reg        oVIDEO,       // 1 = solo video, 0 = RAM
     output reg [15:0] oADDR,
     output reg [7:0]  oDATA,
-    output reg        oREDRAW
+    output reg        oREDRAW,
+    output reg [4:0]  oJOY1,        // 1 = premuto
+    output reg [4:0]  oJOY2
 );
 
     localparam [2:0] S_CMD = 3'd0, S_KEYS = 3'd1, S_ALO = 3'd2,
-                     S_AHI = 3'd3, S_LEN = 3'd4, S_DATA = 3'd5;
+                     S_AHI = 3'd3, S_LEN = 3'd4, S_DATA = 3'd5,
+                     S_JOY = 3'd6;
 
     reg [2:0]  rSTATE;
     reg [3:0]  rCOUNT;
@@ -49,6 +54,8 @@ module KEYBOARD
             oRESTORE   <= 1'b0;
             oC64_RESET <= 1'b0;
             oPAUSE     <= 1'b0;
+            oJOY1      <= 5'd0;
+            oJOY2      <= 5'd0;
         end
         else if (iVALID)
         begin
@@ -67,6 +74,8 @@ module KEYBOARD
                     end
                     else if (iBYTE == 8'hA8)
                         oREDRAW <= 1'b1;
+                    else if (iBYTE == 8'hA9)
+                        rSTATE <= S_JOY;
                 end
 
                 S_KEYS:
@@ -88,6 +97,13 @@ module KEYBOARD
                             oPAUSE     <= rKEYS[66];
                         end
                     end
+
+                S_JOY:
+                begin
+                    oJOY1  <= iBYTE[7] ? iBYTE[4:0] : 5'd0;
+                    oJOY2  <= iBYTE[7] ? 5'd0 : iBYTE[4:0];
+                    rSTATE <= S_CMD;
+                end
 
                 S_ALO:
                 begin

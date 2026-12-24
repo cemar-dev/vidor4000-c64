@@ -213,6 +213,8 @@ wire [63:0] wKEYS;
 wire        wRESTORE;
 wire        wC64_RESET;
 wire        wPAUSE;
+wire [4:0]  wJOY1, wJOY2;
+wire        wFRAME;
 wire        wDMA_WR, wDMA_VIDEO, wREDRAW;
 wire [15:0] wDMA_ADDR;
 wire [7:0]  wDMA_DATA;
@@ -231,7 +233,9 @@ KEYBOARD KEYBOARD_inst
     .oVIDEO     (wDMA_VIDEO),
     .oADDR      (wDMA_ADDR),
     .oDATA      (wDMA_DATA),
-    .oREDRAW    (wREDRAW)
+    .oREDRAW    (wREDRAW),
+    .oJOY1      (wJOY1),
+    .oJOY2      (wJOY2)
 );
 
 assign bMKR_D[3] = wROM_LOADED;
@@ -249,6 +253,9 @@ C64_CORE CORE_inst
                  wC64_RESET),
     .iKEYS      (wKEYS),
     .iRESTORE   (wRESTORE),
+    .iJOY1      (wJOY1),
+    .iJOY2      (wJOY2),
+    .iFRAME     (wFRAME),
     .iPAUSE     (wPAUSE),
     .iDMA_WR    (wDMA_WR),
     .iDMA_VIDEO (wDMA_VIDEO),
@@ -384,6 +391,7 @@ VIC_TEXT VIC_inst
     .iFONT_WR   (wROM_WR && wROM_ADDR[14:12] == 3'b100),
     .iFONT_ADDR (wROM_ADDR[11:0]),
     .iFONT_DATA (wROM_DATA),
+    .oFRAME     (wFRAME),
     .iCLK   (wCLK_PIXEL),
     .iRESET (rVIDEO_RESET_PIPE[3]),
     .oRED   (wRED),

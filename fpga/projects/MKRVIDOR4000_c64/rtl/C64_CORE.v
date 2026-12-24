@@ -16,7 +16,9 @@
  */
 module C64_CORE
 #(
-    parameter CPU_DIV = 24          // 24 MHz / 24 = 1 MHz
+    parameter CPU_DIV = 24,         // 24 MHz / 24 = 1 MHz
+    parameter LINE_CLKS = 1536,     // riga raster = 64 us, due righe video
+    parameter FRAME_TIMEOUT = 600000 // senza video si va avanti lo stesso
 )
 (
     input             iCLK,
@@ -25,6 +27,10 @@ module C64_CORE
     // tastiera: 8 byte, uno per colonna (PA), bit = riga (PB)
     input      [63:0] iKEYS,
     input             iRESTORE,
+    input      [4:0]  iJOY1,        // joystick: su, giu', sx, dx, fuoco
+    input      [4:0]  iJOY2,
+
+    input             iFRAME,       // dal video: inizia un quadro
 
     // accesso dall'esterno, a CPU ferma (menu e caricamento programmi)
     input             iPAUSE,
@@ -86,6 +92,44 @@ module C64_CORE
     reg        oDMA_SCREEN, oDMA_COLOR;
     wire [7:0]  wDIN;
 
+    // ------------------------------------------------------------
+    // Sincronismo con il video: senza, gli effetti raster (colori che
+    // cambiano a meta' schermo) scorrono. La CPU aspetta a fine riga
+    // fino a 64 us, e a fine quadro il segnale del video
+    // ------------------------------------------------------------
+    reg [5:0]  rCYCLE;
+    reg [8:0]  rRASTER;
+    reg [15:0] rLINE_T;             // clock dall'inizio della riga
+    reg [19:0] rSINCE;              // clock dall'ultimo quadro video
+    reg [19:0] rWAIT;
+    reg [2:0]  rFRAME;
+
+    wire wFRAME_END = (rRASTER == 9'd311);
+    wire wLINE_WAIT = ({1'b0, rLINE_T} + 1'b1 < LINE_CLKS);
+    wire wFRAME_WAIT = wFRAME_END && (rSINCE >= 4 * LINE_CLKS) &&
+                       (rWAIT < FRAME_TIMEOUT);
+    wire wHOLD = (rCYCLE == 6'd62) && (wLINE_WAIT || wFRAME_WAIT);
+
+    always @(posedge iCLK)
+    begin
+        rFRAME <= {rFRAME[1:0], iFRAME};
+
+        if (rFRAME[2] != rFRAME[1])
+            rSINCE <= 20'd0;
+        else if (rSINCE != 20'hFFFFF)
+            rSINCE <= rSINCE + 1'b1;
+
+        if (iRESET || (rENABLE && rCYCLE == 6'd62))
+            rLINE_T <= 16'd0;
+        else if (rLINE_T != 16'hFFFF)
+            rLINE_T <= rLINE_T + 1'b1;
+
+        if (iRESET || !(wFRAME_END && rCYCLE == 6'd62))
+            rWAIT <= 20'd0;
+        else if (rWAIT != 20'hFFFFF)
+            rWAIT <= rWAIT + 1'b1;
+    end
+
     always @(posedge iCLK)
     begin
         rACK <= {rACK[0], iM_ACK};
@@ -111,7 +155,7 @@ module C64_CORE
                 rPARKED <= 1'b0;
                 rDIV    <= 8'd3;
             end
-            else if (!wPENDING)
+            else if (!wPENDING && !wHOLD)
             begin
                 rDIV    <= 8'd0;
                 rENABLE <= 1'b1;
@@ -342,8 +386,6 @@ module C64_CORE
     // ------------------------------------------------------------
     // VIC: raster PAL (312 righe da 63 cicli) e interrupt raster
     // ------------------------------------------------------------
-    reg [5:0] rCYCLE;
-    reg [8:0] rRASTER;
     reg [8:0] rCOMPARE;
     reg       rRFLAG, rRMASK;
 
@@ -489,17 +531,21 @@ module C64_CORE
     reg  [7:0] wPA_IN, wPB_IN;
     integer    k;
 
+    // il joystick tira a massa le stesse linee: porta 2 su PA, 1 su PB
+    wire [7:0] wPA_LOW = wPA_OUT & ~{3'd0, iJOY2};
+    wire [7:0] wPB_LOW = wPB_OUT & ~{3'd0, iJOY1};
+
     always @*
     begin
-        wPA_IN = wPA_OUT;
-        wPB_IN = wPB_OUT;
+        wPA_IN = wPA_LOW;
+        wPB_IN = wPB_LOW;
 
         for (k = 0; k < 8; k = k + 1)
         begin
-            if (!wPA_OUT[k])
+            if (!wPA_LOW[k])
                 wPB_IN = wPB_IN & ~iKEYS[8*k +: 8];
 
-            if ((iKEYS[8*k +: 8] & ~wPB_OUT) != 8'd0)
+            if ((iKEYS[8*k +: 8] & ~wPB_LOW) != 8'd0)
                 wPA_IN[k] = 1'b0;
         end
     end
