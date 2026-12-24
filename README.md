@@ -1,157 +1,172 @@
 # Vidor4000 C64
 
-Emulatore hardware del Commodore 64 per **Arduino MKR Vidor 4000**, realizzato nella FPGA Intel Cyclone 10 LP (10CL016) della scheda.
+Hardware emulator of the Commodore 64 for the **Arduino MKR Vidor 4000**, implemented in the board's Intel Cyclone 10 LP FPGA (10CL016).
 
-L'obiettivo è un Commodore 64 utilizzabile su un televisore HDMI, con tastiera USB, controller PlayStation 4 e caricamento dei programmi da microSD.
+The goal is a Commodore 64 that can be used on an HDMI TV, with a USB keyboard, a PlayStation 4 controller and programs loaded from a microSD card.
 
-> **Progetto in sviluppo:** si usa il BASIC con una tastiera USB e si caricano programmi dalla microSD; mancano l'audio, la grafica, il joystick e il controller. La maggior parte dei giochi non è ancora giocabile.
+> **Work in progress:** BASIC works with a USB keyboard, programs load from microSD and text-based screens display correctly. Sprites, bitmap graphics, sound and the controller are still missing, so most games are not playable yet.
 
-## Stato del progetto
+## Project status
 
-| Componente | Stato |
+| Component | Status |
 |---|---|
-| SDRAM da 8 MB con autotest | funziona sulla scheda |
-| CPU 6510 (core T65) | funziona sulla scheda |
-| Uscita HDMI 720×576 a 50 Hz | funziona sulla scheda |
-| VIC-II, solo modo testo 40×25 | funziona sulla scheda |
-| 64 KB di RAM in SDRAM e commutazione RAM/ROM/I-O | funziona sulla scheda |
-| Caricamento da microSD delle ROM BASIC, KERNAL e caratteri | funziona sulla scheda |
-| Avvio del BASIC V2 (`READY.`) | funziona sulla scheda |
-| CIA 6526: porte e timer A | funziona sulla scheda |
-| Tastiera dal monitor seriale | funziona sulla scheda |
-| Tastiera USB (anche wireless con ricevitore) | funziona sulla scheda |
-| Resto dei CIA | da fare |
-| VIC-II completo (bitmap, sprite, raster) | da fare |
-| SID (audio) | da fare |
-| Menu dei programmi `.prg` e `.d64` da microSD | funziona sulla scheda |
-| Sincronismo tra raster del C64 e video HDMI | da fare |
-| Joystick dalla tastiera e controller PS4 | da fare |
-| Unità disco (`LOAD` da BASIC, giochi su più file) | da fare |
+| 8 MB SDRAM with self-test | works on the board |
+| 6510 CPU (T65 core) | works on the board |
+| HDMI output, 720×576 at 50 Hz | works on the board |
+| 64 KB RAM in SDRAM and RAM/ROM/I-O banking | works on the board |
+| Loading the BASIC, KERNAL and character ROMs from microSD | works on the board |
+| BASIC V2 startup (`READY.`) | works on the board |
+| CIA 6526: ports and timer A | works on the board |
+| Keyboard from the serial monitor | works on the board |
+| USB keyboard (including wireless with receiver) | works on the board |
+| Program menu for `.prg` and `.d64` files on microSD | works on the board |
+| Sync between the C64 raster and the HDMI video | works on the board |
+| VIC-II: 40×25 text mode, custom character sets, video banks | works on the board |
+| VIC-II: multicolor text and extended background color | tested in simulation |
+| Joystick emulated with the keyboard | implemented, only partly tested on the board |
+| VIC-II: sprites and collisions | to do |
+| VIC-II: bitmap modes, smooth scrolling | to do |
+| Rest of the CIA chips | to do |
+| SID (sound) | to do |
+| PS4 controller | to do |
+| Disk drive (`LOAD` from BASIC, multi-file games) | to do |
 
-Oggi all'avvio la scheda prova una volta la SDRAM, legge le ROM dalla microSD e avvia il C64 fino al `READY.` del BASIC.
+At power-on the board tests the SDRAM once, reads the ROMs from the microSD card and boots the C64 up to the BASIC `READY.` prompt.
 
-## Cosa serve
+## What you need
 
 - Arduino MKR Vidor 4000
-- cavo micro HDMI e un televisore o monitor che accetti 576p a 50 Hz
-- cavo USB per caricare lo sketch
-- per la tastiera USB: tastiera con filo o con ricevitore, cavo a Y (OTG) e alimentatore
-- Arduino MKR MEM Shield e una microSD formattata FAT32
-- le tre ROM del C64 (vedi sotto)
-- Arduino IDE con il pacchetto delle schede SAMD e le librerie SD e **USB Host Library SAMD**
+- a micro HDMI cable and a TV or monitor that accepts 576p at 50 Hz
+- a USB cable to upload the sketch
+- for the USB keyboard: a wired keyboard or one with a receiver, a Y (OTG) cable and a power supply
+- Arduino MKR MEM Shield and a FAT32-formatted microSD card
+- the three C64 ROMs (see below)
+- Arduino IDE with the SAMD boards package and the SD and **USB Host Library SAMD** libraries
 
-## Compilazione
+## Building
 
-**Con GitHub Actions:** nella scheda *Actions* avviare a mano **Compila FPGA Vidor 4000 C64**. Il workflow scarica Quartus da un repository privato e richiede il secret `BUILD_TOOLS_TOKEN`: chi fa un fork deve adattare quel passaggio.
+**With GitHub Actions:** in the *Actions* tab, run **Compila FPGA Vidor 4000 C64** manually. The workflow downloads Quartus from a private repository and needs the `BUILD_TOOLS_TOKEN` secret: if you fork the project you have to adapt that step.
 
-**In locale:** con Quartus Prime Lite 18.1, aprire `fpga/projects/MKRVIDOR4000_c64/project/MKRVIDOR4000_c64.qpf`, compilare e poi eseguire:
+**Locally:** with Quartus Prime Lite 18.1, open `fpga/projects/MKRVIDOR4000_c64/project/MKRVIDOR4000_c64.qpf`, compile, then run:
 
 ```sh
 python3 tools/make_bitstream.py fpga/projects/MKRVIDOR4000_c64/project/output_files/MKRVIDOR4000_c64.ttf arduino/sdram_selftest
 ```
 
-## Caricamento sulla scheda
+## Uploading to the board
 
-1. Scaricare l'artefatto `sdram-selftest-sketch` (contiene lo sketch, `app.h` e `signature.h`) ed estrarlo in una cartella chiamata `sdram_selftest`.
-2. Copiare nella stessa cartella questi file, presi dalla libreria VidorPeripherals di Arduino, correggendo solo i percorsi degli `#include`: `VidorJTAG.cpp`, `VidorJTAG.h`, `VidorMailbox.cpp`, `VidorMailbox.h`, `jtag_host.cpp`, `jtag_host.h`, `libxsvf.h`, `tap.c`.
-3. Aprire lo sketch con Arduino IDE, scegliere la scheda MKR Vidor 4000 e caricarlo.
+1. Download the `sdram-selftest-sketch` artifact (it contains the sketch, `app.h` and `signature.h`) and extract it into a folder named `sdram_selftest`.
+2. Copy these files from Arduino's VidorPeripherals library into the same folder, fixing only the `#include` paths: `VidorJTAG.cpp`, `VidorJTAG.h`, `VidorMailbox.cpp`, `VidorMailbox.h`, `jtag_host.cpp`, `jtag_host.h`, `libxsvf.h`, `tap.c`.
+3. Open the sketch in Arduino IDE, select the MKR Vidor 4000 board and upload it.
 
-## ROM sulla microSD
+## ROMs on the microSD card
 
-Creare nella microSD la cartella `c64` e copiarci:
+Create a folder named `c64` on the card and copy these files into it:
 
-| File | Contenuto | Dimensione |
+| File | Content | Size |
 |---|---|---|
-| `basic.rom` | BASIC V2 (901226-01) | 8192 byte |
-| `kernal.rom` | KERNAL (provato con 901227-03) | 8192 byte |
-| `chargen.rom` | caratteri (901225-01) | 4096 byte |
+| `basic.rom` | BASIC V2 (901226-01) | 8192 bytes |
+| `kernal.rom` | KERNAL (tested with 901227-03) | 8192 bytes |
+| `chargen.rom` | character set (901225-01) | 4096 bytes |
 
-Montare la MKR MEM Shield sulla Vidor **a scheda spenta**, e solo con questa versione (o successive): le precedenti pilotavano gli stessi pin usati dalla shield.
+Mount the MKR MEM Shield on the Vidor **with the board powered off**, and only with this version or a later one: earlier versions drove the same pins the shield uses.
 
-## Tastiera
+## Keyboard
 
-All'inizio dello sketch `#define TASTIERA_USB` sceglie il modo.
+`#define TASTIERA_USB` at the top of the sketch selects the mode.
 
-### Tastiera USB (`1`, predefinito)
+### USB keyboard (`1`, default)
 
-Caricato lo sketch, staccare il PC e collegare alla scheda il cavo a Y: da un lato la tastiera (o il suo ricevitore), dall'altro l'alimentatore. Il layout è quello italiano: esce il simbolo stampato sul tasto.
+After uploading the sketch, unplug the PC and connect the Y cable to the board: the keyboard (or its receiver) on one end, the power supply on the other. The layout is Italian: you get the symbol printed on the key.
 
-| Tasto | Sul C64 |
+| Key | On the C64 |
 |---|---|
 | Esc | RUN/STOP |
 | F9 | RUN/STOP + RESTORE |
-| F10 | menu dei programmi |
+| F10 | program menu |
+| F11, Shift + F11 | joystick in port 2 or port 1 (see below) |
 | F12 | reset |
-| Ctrl sinistro | CTRL |
-| Alt sinistro, Tab | tasto Commodore |
-| Home, Maiusc + Home | HOME, pulisce lo schermo |
+| Left Ctrl | CTRL |
+| Left Alt, Tab | Commodore key |
+| Home, Shift + Home | HOME, clear screen |
 
-In questo modo il monitor seriale non è disponibile. Per ricaricare lo sketch ricollegare il PC e, se la porta non compare, premere due volte il tasto reset della scheda.
+In this mode the serial monitor is not available. To upload the sketch again, reconnect the PC and, if the port does not show up, press the board's reset button twice.
 
-### Monitor seriale (`0`)
+### Joystick from the keyboard
 
-Aprire il monitor seriale a 115200 baud con fine riga **Nuova riga**: ogni riga inviata viene battuta sulla tastiera del C64, seguita da RETURN. Maiuscole e minuscole producono lo stesso tasto.
+**F11** turns the joystick on in port 2, the one most games use; **Shift + F11** uses port 1. Press F11 again to turn it off.
 
-I tasti speciali si scrivono tra parentesi graffe: `{stop}` `{restore}` `{reset}` `{clr}` `{home}` `{del}` `{inst}` `{up}` `{down}` `{left}` `{right}` `{f1}` … `{f8}`. `{restore}` equivale a RUN/STOP + RESTORE. La freccia a sinistra è `_`, la freccia in su (potenza) è `^`.
-
-## Caricare i programmi
-
-Copiare i file `.prg` e `.d64` nella cartella `/c64` della microSD, con nomi di **al massimo 8 caratteri** (per esempio `GIOCO1.D64`).
-
-1. Premere **F10** (con il monitor seriale: `{menu}`).
-2. Scegliere con le frecce e premere Invio; sinistra e destra cambiano pagina. Scegliendo un `.d64` si apre l'elenco dei programmi che contiene.
-3. Esc (`{stop}`) torna indietro o chiude il menu, e lo schermo di prima ritorna.
-
-Caricando un programma il C64 si riavvia. I programmi BASIC partono da soli con `RUN`; quelli in linguaggio macchina con un altro indirizzo di partenza vanno avviati con `SYS`.
-
-Limiti attuali:
-
-- il programma deve stare in un solo file: quelli che caricano altre parti dal disco non funzionano;
-- niente caricatori veloci né protezioni (servirebbe emulare l'unità 1541);
-- la grafica è solo testo, quindi molti giochi si vedono male o per niente.
-
-## Cosa si vede
-
-- **Sullo schermo:** la schermata di avvio del BASIC con il cursore lampeggiante. Lo schermo resta vuoto finché le ROM non arrivano.
-- **LED della scheda:** fisso se SDRAM e ROM sono a posto, lampeggio veloce se la SDRAM dà errore, lento in attesa. Con la tastiera USB si spegne mentre si tiene premuto un tasto.
-- **Monitor seriale (115200, solo con `TASTIERA_USB 0`):** stato della SDRAM e delle ROM (per esempio quale file manca).
-
-## Simulazioni
-
-Il workflow **SDRAM Controller Simulation** prova controller SDRAM, autotest, uscita video e il sistema completo. Quest'ultima usa GHDL e Verilator (`sh tools/sim_cpu.sh`) con un piccolo KERNAL di prova, senza ROM Commodore. Chi ha le ROM può simulare l'avvio vero: `ROMS=cartella SALVA=$PWD/schermata.ppm sh tools/sim_cpu.sh` (diversi minuti).
-
-## Struttura
-
-| Cartella | Contenuto |
+| Key | Joystick |
 |---|---|
-| `arduino/` | sketch per il SAM D21 |
-| `fpga/projects/MKRVIDOR4000_c64/` | progetto Quartus, sorgenti (`rtl/`) e testbench (`sim/`) |
-| `fpga/ip/` | PLL e core T65 |
-| `fpga/constraints/` | pin e vincoli di timing |
-| `tools/` | script per bitstream e simulazione |
+| Arrow keys | directions |
+| Right Ctrl, AltGr | fire |
 
-## ROM del Commodore 64
+While the joystick is on, the arrow keys do not move the cursor and AltGr does not type symbols. The arrows still work normally in the program menu.
 
-Il repository **non contiene le ROM originali** (BASIC, KERNAL, caratteri), che sono protette da copyright: non vanno caricate qui. Ognuno deve procurarsele legittimamente e metterle sulla propria microSD.
+### Serial monitor (`0`)
 
-## Uso dell'intelligenza artificiale
+Open the serial monitor at 115200 baud with line ending **New Line**: each line you send is typed on the C64 keyboard, followed by RETURN. Uppercase and lowercase letters press the same key.
 
-Gran parte del codice di questo progetto è stata scritta con l'assistenza di un'intelligenza artificiale. La compilazione e le prove sulla scheda sono state eseguite dall'autore.
+Special keys are written in curly braces: `{stop}` `{restore}` `{reset}` `{clr}` `{home}` `{del}` `{inst}` `{up}` `{down}` `{left}` `{right}` `{f1}` … `{f8}`. `{restore}` is the same as RUN/STOP + RESTORE. The left arrow is `_`, the up arrow (power) is `^`.
 
-## Licenza e crediti
+## Loading programs
 
-Il progetto è distribuito con licenza **GPL v3** (vedi `LICENSE`). I file di terzi mantengono le proprie condizioni:
+Copy `.prg` and `.d64` files into the `/c64` folder of the microSD card, with names of **at most 8 characters** (for example `GAME1.D64`). `.tap` and `.t64` files are not supported.
 
-- **T65**, core 6502 in `fpga/ip/T65/`, nella versione usata dal core C64 di MiSTer: licenza di tipo BSD, riportata sotto.
-- **File Vidor dello sketch**, presi da VidorPeripherals (da copiare a mano, non sono nel repository): `VidorJTAG`, `VidorMailbox` e `jtag_host` sono di Arduino, LGPL 2.1 o successiva; `libxsvf.h` e `tap.c` vengono da libxsvf (Clifford Wolf e RIEGL), licenza di tipo ISC.
-- **USB Host Library SAMD** (da installare da Arduino IDE, non è nel repository): derivata da USB Host Shield di Circuits At Home, GPL v2.
-- **Assegnazione dei pin** (`vidor_s_pins.qsf`): derivata da VidorBitstream di Arduino, GPL v3.
-- **Porta di I/O del 6510** (`CPU_6510.vhd`): scritta per questo progetto seguendo come riferimento `cpu_6510.vhd` di Peter Wendrich (FPGA64), incluso nel core C64 di MiSTer.
-- **PLL** in `fpga/ip/SYSTEM_PLL/`: generata con gli strumenti Intel e soggetta alle relative condizioni.
+1. Press **F10** (serial monitor: `{menu}`).
+2. Choose with the arrow keys and press Enter; left and right change page. Choosing a `.d64` opens the list of programs it contains.
+3. Esc (`{stop}`) goes back or closes the menu, and the previous screen returns.
 
-Commodore 64 è un marchio dei rispettivi proprietari. Questo è un progetto amatoriale, non affiliato a loro né ad Arduino o Intel.
+Loading a program restarts the C64. BASIC programs start by themselves with `RUN`; machine-language programs with a different start address must be started with `SYS`.
 
-### Licenza del core T65
+Current limitations:
+
+- the program must be a single file: programs that load further parts from disk do not work;
+- no fast loaders or copy protections (that would require emulating the 1541 drive);
+- sprites and bitmap modes are not drawn yet, so many games miss characters and objects or show nothing.
+
+## What you see
+
+- **On screen:** the BASIC startup screen with a blinking cursor. The screen stays empty until the ROMs have arrived.
+- **Board LED:** steady if SDRAM and ROMs are fine, fast blinking if the SDRAM fails, slow while waiting. With the USB keyboard it turns off while a key is held down.
+- **Serial monitor (115200, only with `TASTIERA_USB 0`):** status of the SDRAM and of the ROMs (for example which file is missing).
+
+## Simulations
+
+The **SDRAM Controller Simulation** workflow tests the SDRAM controller, the self-test, the video output and the complete system. The last one uses GHDL and Verilator (`sh tools/sim_cpu.sh`) with a small test KERNAL, without any Commodore ROM. If you have the ROMs you can simulate the real boot: `ROMS=folder SALVA=$PWD/screen.ppm sh tools/sim_cpu.sh` (several minutes).
+
+## Layout
+
+| Folder | Content |
+|---|---|
+| `arduino/` | sketch for the SAM D21 |
+| `fpga/projects/MKRVIDOR4000_c64/` | Quartus project, sources (`rtl/`) and testbenches (`sim/`) |
+| `fpga/ip/` | PLLs and T65 core |
+| `fpga/constraints/` | pins and timing constraints |
+| `tools/` | bitstream and simulation scripts |
+
+## Commodore 64 ROMs
+
+This repository **does not contain the original ROMs** (BASIC, KERNAL, character set), which are protected by copyright: do not upload them here. Obtain them legitimately and put them on your own microSD card.
+
+## Use of artificial intelligence
+
+Much of the code in this project was written with the assistance of an artificial intelligence. Builds and tests on the board were carried out by the author.
+
+## License and credits
+
+The project is distributed under the **GPL v3** license (see `LICENSE`). Third-party files keep their own terms:
+
+- **T65**, 6502 core in `fpga/ip/T65/`, in the version used by MiSTer's C64 core: BSD-style license, reproduced below.
+- **Vidor files for the sketch**, taken from VidorPeripherals (copied by hand, not included in the repository): `VidorJTAG`, `VidorMailbox` and `jtag_host` are by Arduino, LGPL 2.1 or later; `libxsvf.h` and `tap.c` come from libxsvf (Clifford Wolf and RIEGL), ISC-style license.
+- **USB Host Library SAMD** (installed from Arduino IDE, not included in the repository): derived from the USB Host Shield library by Circuits At Home, GPL v2.
+- **Pin assignment** (`vidor_s_pins.qsf`): derived from Arduino's VidorBitstream, GPL v3.
+- **6510 I/O port** (`CPU_6510.vhd`): written for this project using Peter Wendrich's `cpu_6510.vhd` (FPGA64), included in MiSTer's C64 core, as a reference.
+- **PLL** in `fpga/ip/SYSTEM_PLL/`: generated with Intel tools and subject to their terms.
+
+Commodore 64 is a trademark of its respective owners. This is a hobby project, not affiliated with them, Arduino or Intel.
+
+### T65 core license
 
 ```
 Copyright (c) 2002...2015
