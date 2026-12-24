@@ -9,6 +9,9 @@
 // Usa SDRAM_MODEL di tb_SDRAM_CTRL.v
 module tb_C64_CPU;
 
+    // 1 = CPU accelerata e senza sincronismo video (avvio con le ROM)
+    parameter FAST = 0;
+
     reg clk = 0;
     reg reset = 1;
 
@@ -56,7 +59,7 @@ module tb_C64_CPU;
     reg  vclk = 0, vreset = 1, video = 0;
     reg  rx = 1;
 
-    always #18 if (video) vclk = ~vclk;
+    always #18.518 if (video) vclk = ~vclk;   // 27 MHz
 
     // seriale accelerata: 8 clock per bit
     wire        rx_valid, restore, c64_reset, pause;
@@ -65,6 +68,8 @@ module tb_C64_CPU;
     wire [7:0]  dma_data;
     wire [7:0]  rx_byte;
     wire [63:0] keys;
+    wire [4:0]  joy1, joy2;
+    wire        frame;
 
     ROM_LOADER #(.CLKS_PER_BIT(8)) loader (.iCLK(clk), .iRESET(reset),
         .iRX(rx), .oWR(rom_wr), .oADDR(rom_addr), .oDATA(rom_data),
@@ -74,19 +79,20 @@ module tb_C64_CPU;
         .iBYTE(rx_byte), .oMATRIX(keys), .oRESTORE(restore),
         .oC64_RESET(c64_reset), .oPAUSE(pause), .oWR(dma_wr),
         .oVIDEO(dma_video), .oADDR(dma_addr), .oDATA(dma_data),
-        .oREDRAW(redraw));
+        .oREDRAW(redraw), .oJOY1(joy1), .oJOY2(joy2));
 
     VIC_TEXT vic (.iCPU_CLK(clk), .iWR_SCREEN(wr_screen), .iWR_COLOR(wr_color),
         .iWR_ADDR(wr_addr), .iWR_DATA(wr_data), .iBORDER(border), .iBACK(back),
         .iCHARSET(charset), .iFONT_WR(rom_wr && rom_addr[14:12] == 3'b100),
-        .iFONT_ADDR(rom_addr[11:0]), .iFONT_DATA(rom_data),
+        .iFONT_ADDR(rom_addr[11:0]), .iFONT_DATA(rom_data), .oFRAME(frame),
         .iCLK(vclk), .iRESET(vreset), .oRED(r), .oGREEN(g), .oBLUE(b),
         .oHSYNC(hs), .oVSYNC(vs), .oDE(de));
 
-    // CPU accelerata: la RAM la ferma comunque se non fa in tempo
-    C64_CORE #(.CPU_DIV(8)) dut (
+C64_CORE #(.CPU_DIV(FAST ? 8 : 24), .LINE_CLKS(FAST ? 0 : 1536),
+               .FRAME_TIMEOUT(FAST ? 0 : 600000)) dut (
         .iCLK(clk), .iRESET(reset | ~init_done | ~loaded | c64_reset),
         .iKEYS(keys), .iRESTORE(restore), .iPAUSE(pause),
+        .iJOY1(joy1), .iJOY2(joy2), .iFRAME(frame),
         .iDMA_WR(dma_wr), .iDMA_VIDEO(dma_video), .iDMA_ADDR(dma_addr),
         .iDMA_DATA(dma_data), .iREDRAW(redraw),
         .iROM_WR(rom_wr), .iROM_ADDR(rom_addr), .iROM_DATA(rom_data),
@@ -100,6 +106,7 @@ module tb_C64_CPU;
     reg [15:0] sum;
     reg real_rom;
     integer fd, n;
+    realtime t0;
 
     task send(input [7:0] value);
         integer i;
@@ -297,6 +304,34 @@ module tb_C64_CPU;
                 $fatal(1, "ERRORE: ridisegno %h %h", vic.rSCREEN[5],
                        vic.rSCREEN[0]);
             keys_state(64'd0, 8'd0);
+
+            // joystick: PA = $FD nel KERNAL di prova
+            send(8'hA9); send(8'h10);               // fuoco, porta 2
+            #100_000;
+            if (dut.wPA_IN !== 8'hED) $fatal(1, "ERRORE: joy2 %h", dut.wPA_IN);
+            send(8'hA9); send(8'h81);               // su, porta 1
+            #100_000;
+            if (dut.wPA_IN !== 8'hFD || dut.wPB_IN !== 8'hFE)
+                $fatal(1, "ERRORE: joy1 %h %h", dut.wPA_IN, dut.wPB_IN);
+            send(8'hA9); send(8'h00);
+
+            // sincronismo: con il video acceso il quadro del C64 deve
+            // durare 20 ms e iniziare alla riga video 611
+            video = 1;
+            repeat (10) @(posedge vclk);
+            vreset = 0;
+            repeat (3) begin
+                wait (dut.rRASTER == 9'd311); wait (dut.rRASTER == 9'd0);
+            end
+            for (n = 0; n < 3; n = n + 1) begin
+                t0 = $realtime;
+                wait (dut.rRASTER == 9'd311); wait (dut.rRASTER == 9'd0);
+                $display("quadro %0.3f ms, riga video %0d",
+                         ($realtime - t0) / 1.0e6, vic.rY);
+                if ($realtime - t0 < 19.99e6 || $realtime - t0 > 20.01e6 ||
+                    vic.rY < 610 || vic.rY > 612)
+                    $fatal(1, "ERRORE: sincronismo video");
+            end
             $display("RISULTATO: SISTEMA SUPERATO");
             $finish;
         end
