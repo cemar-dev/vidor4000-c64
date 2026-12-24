@@ -1,7 +1,9 @@
 /*
- * VIC-II, prima versione: modo testo 40x25 su 720x576 a 50 Hz.
- * Ogni punto del C64 occupa 2x2 pixel. Tiene una copia della RAM video
- * ($0400), della RAM colore ($D800) e della ROM caratteri.
+ * VIC-II, modi testo 40x25 (normale, multicolore, sfondo esteso) su
+ * 720x576 a 50 Hz. Ogni punto del C64 occupa 2x2 pixel.
+ * Le righe arrivano dalla RAM del C64 (VIC_FETCH). La copia di $0400
+ * tenuta qui serve al menu (iMENU), che scrive solo sul video.
+ * La RAM colore e la ROM caratteri sono copie locali.
  */
 module VIC_TEXT
 (
@@ -18,6 +20,20 @@ module VIC_TEXT
     input     [11:0] iFONT_ADDR,
     input      [7:0] iFONT_DATA,
     output reg       oFRAME,       // cambia a ogni quadro (clock video)
+    input      [3:0] iBACK1,       // $D022-$D024
+    input      [3:0] iBACK2,
+    input      [3:0] iBACK3,
+    input            iMENU,        // 1 = mostra la copia di $0400
+
+    // righe lette dalla RAM (VIC_FETCH)
+    output reg       oLINE_REQ,
+    output reg [7:0] oLINE,
+    input            iLB_CLK,
+    input            iLB_WE,
+    input      [6:0] iLB_ADDR,
+    input     [15:0] iLB_DATA,
+    input      [4:0] iMODE0,       // {acceso, esteso, multic., ROM, meta'}
+    input      [4:0] iMODE1,
 
     // lato video (27 MHz)
     input            iCLK,
@@ -57,6 +73,27 @@ module VIC_TEXT
         if (!iRESET && rX == 10'd0 && rY == 10'd611)
             oFRAME <= ~oFRAME;
 
+    // buffer di due righe: mentre una si vede, l'altra si riempie
+    reg [15:0] rLINEBUF [0:127];
+
+    always @(posedge iLB_CLK)
+        if (iLB_WE)
+            rLINEBUF[iLB_ADDR] <= iLB_DATA;
+
+    // ogni riga del C64 dura due righe video; la richiesta parte due
+    // righe video prima di quella in cui si vede
+    wire [9:0] wAHEAD = rY - 10'd86;
+
+    initial oLINE_REQ = 1'b0;
+
+    always @(posedge iCLK)
+        if (!iRESET && rX == 10'd0 && rY >= 10'd86 && rY < 10'd486 &&
+            !rY[0])
+        begin
+            oLINE     <= wAHEAD[8:1];
+            oLINE_REQ <= ~oLINE_REQ;
+        end
+
     // finestra di testo 640x400
     wire       wWINDOW = rX >= 10'd40 && rX < 10'd680 &&
                          rY >= 10'd88 && rY < 10'd488;
@@ -94,6 +131,9 @@ module VIC_TEXT
     reg       rWIN1, rDE1, rHS1, rVS1;
     reg [2:0] rBITX1, rLINE1;
 
+    reg [15:0] rLB;
+    reg        rBANK1;
+
     // stadio 2: copia del codice. Senza questo registro Quartus usa
     // rCODE come indirizzo della ROM caratteri e la RAM dello schermo,
     // rimasta a lettura asincrona, finisce nei registri
@@ -101,21 +141,37 @@ module VIC_TEXT
     reg [3:0] rFGB;
     reg       rWINB, rDEB, rHSB, rVSB;
     reg [2:0] rBITXB, rLINEB;
+    reg [15:0] rLBB;
+    reg        rBANKB;
 
     // stadio 3: riga del carattere
-    reg [7:0] rBITS;
+    reg [7:0] rBITS, rGLYPH;
+    reg [7:0] rCODE3;
+    reg       rUSEG, rMCM, rECM, rDEN;
     reg [3:0] rFG2;
     reg       rWIN2, rDE2, rHS2, rVS2;
     reg [2:0] rBITX2;
 
     // colori scritti dalla CPU, risincronizzati
     reg [3:0] rBORDER1, rBORDER2, rBACK1, rBACK2;
-    reg       rCHARSET1, rCHARSET2;
+    reg [3:0] rBG1A, rBG1, rBG2A, rBG2, rBG3A, rBG3;
+    reg       rCHARSET1, rCHARSET2, rMENU1, rMENU2;
+
+    // modo della riga in uscita (fermo mentre la si mostra)
+    wire [4:0] wMODE = rBANKB ? iMODE1 : iMODE0;
+    wire       wMROM = wMODE[1], wMHALF = wMODE[0];
+    wire       wMECM = wMODE[3];
+
+    wire [7:0]  wLCODE = wMECM ? {2'b00, rLBB[13:8]} : rLBB[15:8];
+    wire [11:0] wFADDR = rMENU2 ? {rCHARSET2, rCODEB, rLINEB}
+                                : {wMHALF, wLCODE, rLINEB};
 
     always @(posedge iCLK)
     begin
         rCODE  <= rSCREEN[wCELL];
         rFG    <= rCOLOR[wCELL];
+        rLB    <= rLINEBUF[{wPY[1], wCOL}];
+        rBANK1 <= wPY[1];
         rWIN1  <= wWINDOW;
         rDE1   <= !iRESET && rX < 10'd720 && rY < 10'd576;
         rHS1   <= !(rX >= 10'd732 && rX < 10'd796);
@@ -125,6 +181,8 @@ module VIC_TEXT
 
         rCODEB <= rCODE;
         rFGB   <= rFG;
+        rLBB   <= rLB;
+        rBANKB <= rBANK1;
         rWINB  <= rWIN1;
         rDEB   <= rDE1;
         rHSB   <= rHS1;
@@ -132,7 +190,13 @@ module VIC_TEXT
         rBITXB <= rBITX1;
         rLINEB <= rLINE1;
 
-        rBITS  <= rFONT[{rCHARSET2, rCODEB, rLINEB}];
+        rBITS  <= rFONT[wFADDR];
+        rGLYPH <= rLBB[7:0];
+        rCODE3 <= rLBB[15:8];
+        rUSEG  <= !rMENU2 && !wMROM;
+        rMCM   <= !rMENU2 && wMODE[2];
+        rECM   <= !rMENU2 && wMECM;
+        rDEN   <= rMENU2 || wMODE[4];
         rFG2   <= rFGB;
         rWIN2  <= rWINB;
         rDE2   <= rDEB;
@@ -144,12 +208,41 @@ module VIC_TEXT
         rBORDER2 <= rBORDER1;
         rBACK1   <= iBACK;
         rBACK2   <= rBACK1;
+        rBG1A <= iBACK1;
+        rBG1  <= rBG1A;
+        rBG2A <= iBACK2;
+        rBG2  <= rBG2A;
+        rBG3A <= iBACK3;
+        rBG3  <= rBG3A;
         rCHARSET1 <= iCHARSET;
         rCHARSET2 <= rCHARSET1;
+        rMENU1 <= iMENU;
+        rMENU2 <= rMENU1;
     end
 
-    wire       wDOT = rBITS[3'd7 - rBITX2];
-    wire [3:0] wINDEX = !rWIN2 ? rBORDER2 : wDOT ? rFG2 : rBACK2;
+    wire [7:0] wBITS = rUSEG ? rGLYPH : rBITS;
+    wire       wDOT  = wBITS[3'd7 - rBITX2];
+
+    // multicolore: due punti alla volta, solo se il colore ha il bit 3
+    wire       wMULTI = rMCM && rFG2[3];
+    wire [1:0] wPAIR  = {wBITS[{~rBITX2[2:1], 1'b1}],
+                         wBITS[{~rBITX2[2:1], 1'b0}]};
+
+    // sfondo esteso: i due bit alti del codice scelgono lo sfondo
+    wire [3:0] wPAPER = !rECM ? rBACK2 :
+                        rCODE3[7:6] == 2'd0 ? rBACK2 :
+                        rCODE3[7:6] == 2'd1 ? rBG1 :
+                        rCODE3[7:6] == 2'd2 ? rBG2 : rBG3;
+
+    wire [3:0] wMC = wPAIR == 2'd0 ? rBACK2 :
+                     wPAIR == 2'd1 ? rBG1 :
+                     wPAIR == 2'd2 ? rBG2 : {1'b0, rFG2[2:0]};
+
+    // con il colore senza bit 3, in multicolore restano 8 colori
+    wire [3:0] wINK = rMCM ? {1'b0, rFG2[2:0]} : rFG2;
+
+    wire [3:0] wINDEX = (!rWIN2 || !rDEN) ? rBORDER2 :
+                        wMULTI ? wMC : wDOT ? wINK : wPAPER;
 
     // palette del C64 (valori di Pepto)
     reg [23:0] rRGB;

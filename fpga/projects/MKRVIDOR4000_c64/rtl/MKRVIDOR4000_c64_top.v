@@ -215,6 +215,18 @@ wire        wC64_RESET;
 wire        wPAUSE;
 wire [4:0]  wJOY1, wJOY2;
 wire        wFRAME;
+wire [7:0]  wD011, wD016, wD018;
+wire [1:0]  wVIC_BANK;
+wire [3:0]  wBACK1, wBACK2, wBACK3;
+wire        wLINE_REQ;
+wire [7:0]  wLINE;
+wire        wV_REQ, wV_DONE;
+wire [15:0] wV_ADDR;
+wire [7:0]  wV_DATA;
+wire        wLB_WE;
+wire [6:0]  wLB_ADDR;
+wire [15:0] wLB_DATA;
+wire [4:0]  wMODE0, wMODE1;
 wire        wDMA_WR, wDMA_VIDEO, wREDRAW;
 wire [15:0] wDMA_ADDR;
 wire [7:0]  wDMA_DATA;
@@ -272,6 +284,13 @@ C64_CORE CORE_inst
     .oBORDER    (wBORDER),
     .oBACK      (wBACK),
     .oCHARSET   (wCHARSET),
+    .oD011      (wD011),
+    .oD016      (wD016),
+    .oD018      (wD018),
+    .oBANK      (wVIC_BANK),
+    .oBACK1     (wBACK1),
+    .oBACK2     (wBACK2),
+    .oBACK3     (wBACK3),
     .oM_TOGGLE  (wM_TOGGLE),
     .oM_WRITE   (wM_WRITE),
     .oM_ADDR    (wM_ADDR),
@@ -308,6 +327,10 @@ C64_RAM RAM_inst
     .iM_DATA     (wM_WDATA),
     .oM_ACK      (wM_ACK),
     .oM_DATA     (wM_RDATA),
+    .iV_REQ      (wV_REQ),
+    .iV_ADDR     (wV_ADDR),
+    .oV_DONE     (wV_DONE),
+    .oV_DATA     (wV_DATA),
     .oREQ        (wRAM_REQ),
     .oWRITE      (wRAM_WRITE),
     .oADDR       (wRAM_ADDR),
@@ -377,6 +400,27 @@ end
 wire [7:0] wRED, wGREEN, wBLUE;
 wire       wHSYNC, wVSYNC, wDE;
 
+VIC_FETCH FETCH_inst
+(
+    .iCLK      (wMEM_CLK),
+    .iRESET    (wSYSTEM_RESET),
+    .iLINE_REQ (wLINE_REQ),
+    .iLINE     (wLINE),
+    .iD011     (wD011),
+    .iD016     (wD016),
+    .iD018     (wD018),
+    .iBANK     (wVIC_BANK),
+    .oREQ      (wV_REQ),
+    .oADDR     (wV_ADDR),
+    .iDONE     (wV_DONE),
+    .iDATA     (wV_DATA),
+    .oLB_WE    (wLB_WE),
+    .oLB_ADDR  (wLB_ADDR),
+    .oLB_DATA  (wLB_DATA),
+    .oMODE0    (wMODE0),
+    .oMODE1    (wMODE1)
+);
+
 VIC_TEXT VIC_inst
 (
     .iCPU_CLK   (wCLK24),
@@ -392,6 +436,18 @@ VIC_TEXT VIC_inst
     .iFONT_ADDR (wROM_ADDR[11:0]),
     .iFONT_DATA (wROM_DATA),
     .oFRAME     (wFRAME),
+    .iBACK1     (wBACK1),
+    .iBACK2     (wBACK2),
+    .iBACK3     (wBACK3),
+    .iMENU      (wPAUSE),
+    .oLINE_REQ  (wLINE_REQ),
+    .oLINE      (wLINE),
+    .iLB_CLK    (wMEM_CLK),
+    .iLB_WE     (wLB_WE),
+    .iLB_ADDR   (wLB_ADDR),
+    .iLB_DATA   (wLB_DATA),
+    .iMODE0     (wMODE0),
+    .iMODE1     (wMODE1),
     .iCLK   (wCLK_PIXEL),
     .iRESET (rVIDEO_RESET_PIPE[3]),
     .oRED   (wRED),

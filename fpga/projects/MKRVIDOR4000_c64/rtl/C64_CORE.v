@@ -9,6 +9,7 @@
  *
  * I/O presente:
  *   VIC   registri, raster ($D011/$D012), interrupt raster ($D019/$D01A)
+ *         (lo schermo lo disegnano VIC_FETCH e VIC_TEXT)
  *   RAM colore
  *   CIA1  porte con matrice della tastiera, timer A con interrupt
  *   CIA2  porte
@@ -53,6 +54,15 @@ module C64_CORE
     output reg [3:0]  oBORDER,
     output reg [3:0]  oBACK,
     output reg        oCHARSET,     // 0 = maiuscole, 1 = minuscole
+
+    // registri che servono a chi legge la RAM per il video
+    output reg [7:0]  oD011,
+    output reg [7:0]  oD016,
+    output reg [7:0]  oD018,
+    output     [1:0]  oBANK,        // banco del VIC, da CIA2
+    output reg [3:0]  oBACK1,       // $D022-$D024
+    output reg [3:0]  oBACK2,
+    output reg [3:0]  oBACK3,
 
     // RAM del C64 (C64_RAM, altro clock)
     output reg        oM_TOGGLE,
@@ -404,6 +414,12 @@ module C64_CORE
             oBORDER  <= 4'd0;
             oBACK    <= 4'd0;
             oCHARSET <= 1'b0;
+            oD011    <= 8'h1B;
+            oD016    <= 8'hC8;
+            oD018    <= 8'h14;
+            oBACK1   <= 4'd0;
+            oBACK2   <= 4'd0;
+            oBACK3   <= 4'd0;
         end
         else if (rENABLE)
         begin
@@ -412,13 +428,25 @@ module C64_CORE
             if (wWE && wSEL_VIC)
             begin
                 case (wADDR[5:0])
-                    6'h11: rCOMPARE[8]   <= wDOUT[7];
+                    6'h11:
+                    begin
+                        rCOMPARE[8] <= wDOUT[7];
+                        oD011       <= wDOUT;
+                    end
+                    6'h16: oD016         <= wDOUT;
                     6'h12: rCOMPARE[7:0] <= wDOUT;
-                    6'h18: oCHARSET      <= wDOUT[1];
+                    6'h18:
+                    begin
+                        oCHARSET <= wDOUT[1];
+                        oD018    <= wDOUT;
+                    end
                     6'h19: if (wDOUT[0]) rRFLAG <= 1'b0;
                     6'h1A: rRMASK        <= wDOUT[0];
                     6'h20: oBORDER       <= wDOUT[3:0];
                     6'h21: oBACK         <= wDOUT[3:0];
+                    6'h22: oBACK1        <= wDOUT[3:0];
+                    6'h23: oBACK2        <= wDOUT[3:0];
+                    6'h24: oBACK3        <= wDOUT[3:0];
                     default: ;
                 endcase
             end
@@ -519,6 +547,9 @@ module C64_CORE
             end
         end
     end
+
+    // bit 0-1 della porta A, invertiti; come ingressi valgono 1
+    assign oBANK = ~(rPRA2[1:0] | ~rDDRA2[1:0]);
 
     assign wIRQ = (rTAFLAG && rTAMASK) || (rRFLAG && rRMASK);
 
