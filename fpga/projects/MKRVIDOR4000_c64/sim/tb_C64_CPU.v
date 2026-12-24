@@ -33,7 +33,23 @@ module tb_C64_CPU;
     wire        scke, scs, sras, scas, swe;
     wire [15:0] sdq;
 
-    C64_RAM ram (.iCLK(mclk), .iRESET(reset), .iTEST_DONE(init_done),
+    wire        v_req, v_done, line_req, lb_we;
+    wire [15:0] v_addr, lb_data;
+    wire [7:0]  v_data, line, d011, d016, d018;
+    wire [6:0]  lb_addr;
+    wire [4:0]  mode0, mode1;
+    wire [1:0]  bank;
+    wire [3:0]  back1, back2, back3;
+
+    VIC_FETCH fetch (.iCLK(mclk), .iRESET(reset), .iLINE_REQ(line_req),
+        .iLINE(line), .iD011(d011), .iD016(d016), .iD018(d018),
+        .iBANK(bank), .oREQ(v_req), .oADDR(v_addr), .iDONE(v_done),
+        .iDATA(v_data), .oLB_WE(lb_we), .oLB_ADDR(lb_addr),
+        .oLB_DATA(lb_data), .oMODE0(mode0), .oMODE1(mode1));
+
+    C64_RAM ram (.iV_REQ(v_req), .iV_ADDR(v_addr), .oV_DONE(v_done),
+        .oV_DATA(v_data),
+        .iCLK(mclk), .iRESET(reset), .iTEST_DONE(init_done),
         .iTEST_REQ(1'b0), .iTEST_WRITE(1'b0), .iTEST_ADDR(22'd0), .iTEST_DATA(16'd0),
         .iM_TOGGLE(m_toggle), .iM_WRITE(m_write), .iM_ADDR(m_addr), .iM_DATA(m_wdata),
         .oM_ACK(m_ack), .oM_DATA(m_rdata), .oREQ(req), .oWRITE(write),
@@ -85,6 +101,10 @@ module tb_C64_CPU;
         .iWR_ADDR(wr_addr), .iWR_DATA(wr_data), .iBORDER(border), .iBACK(back),
         .iCHARSET(charset), .iFONT_WR(rom_wr && rom_addr[14:12] == 3'b100),
         .iFONT_ADDR(rom_addr[11:0]), .iFONT_DATA(rom_data), .oFRAME(frame),
+        .iBACK1(back1), .iBACK2(back2), .iBACK3(back3), .iMENU(pause),
+        .oLINE_REQ(line_req), .oLINE(line), .iLB_CLK(mclk), .iLB_WE(lb_we),
+        .iLB_ADDR(lb_addr), .iLB_DATA(lb_data), .iMODE0(mode0),
+        .iMODE1(mode1),
         .iCLK(vclk), .iRESET(vreset), .oRED(r), .oGREEN(g), .oBLUE(b),
         .oHSYNC(hs), .oVSYNC(vs), .oDE(de));
 
@@ -93,6 +113,8 @@ C64_CORE #(.CPU_DIV(FAST ? 8 : 24), .LINE_CLKS(FAST ? 0 : 1536),
         .iCLK(clk), .iRESET(reset | ~init_done | ~loaded | c64_reset),
         .iKEYS(keys), .iRESTORE(restore), .iPAUSE(pause),
         .iJOY1(joy1), .iJOY2(joy2), .iFRAME(frame),
+        .oD011(d011), .oD016(d016), .oD018(d018), .oBANK(bank),
+        .oBACK1(back1), .oBACK2(back2), .oBACK3(back3),
         .iDMA_WR(dma_wr), .iDMA_VIDEO(dma_video), .iDMA_ADDR(dma_addr),
         .iDMA_DATA(dma_data), .iREDRAW(redraw),
         .iROM_WR(rom_wr), .iROM_ADDR(rom_addr), .iROM_DATA(rom_data),
@@ -106,6 +128,46 @@ C64_CORE #(.CPU_DIV(FAST ? 8 : 24), .LINE_CLKS(FAST ? 0 : 1536),
     reg [15:0] sum;
     reg real_rom;
     integer fd, n;
+
+    // colore del punto video (RGB) secondo la tavolozza del modulo
+    function [23:0] rgb(input [3:0] c);
+        case (c)
+            4'd0: rgb = 24'h000000;  4'd1: rgb = 24'hFFFFFF;
+            4'd2: rgb = 24'h68372B;  4'd3: rgb = 24'h70A4B2;
+            4'd4: rgb = 24'h6F3D86;  4'd5: rgb = 24'h588D43;
+            4'd6: rgb = 24'h352879;  4'd7: rgb = 24'hB8C76F;
+            4'd8: rgb = 24'h6F4F25;  4'd9: rgb = 24'h433900;
+            4'd10: rgb = 24'h9A6759; 4'd11: rgb = 24'h444444;
+            4'd12: rgb = 24'h6C6C6C; 4'd13: rgb = 24'h9AD284;
+            4'd14: rgb = 24'h6C5EB5; default: rgb = 24'h959595;
+        endcase
+    endfunction
+
+    // controlla gli 8 punti della prima riga della casella 5
+    task check_cell(input [7:0] bits, input [3:0] fg, input [3:0] bg1,
+                    input [3:0] bg2, input integer multi);
+        integer x;
+        reg [3:0] c;
+        reg [1:0] pair;
+        begin
+            @(negedge vs); @(negedge vs);
+            wait (vic.rY == 10'd88 && vic.rX == 10'd0);
+            // riga 88, casella 5: x video 40 + 80, uscita 4 clock dopo
+            wait (vic.rX == 10'd124);
+            for (x = 0; x < 8; x = x + 1) begin
+                @(negedge vclk);
+                pair = bits >> (6 - (x / 2) * 2);
+                c = !multi ? (bits[7 - x] ? fg : back) :
+                    pair == 0 ? back : pair == 1 ? bg1 :
+                    pair == 2 ? bg2 : {1'b0, fg[2:0]};
+                if ({r, g, b} !== rgb(c))
+                    $fatal(1, "ERRORE: punto %0d = %h, atteso %h", x,
+                           {r, g, b}, rgb(c));
+                @(negedge vclk);
+            end
+            $display("casella in RAM corretta (multicolore %0d)", multi);
+        end
+    endtask
     realtime t0;
 
     task send(input [7:0] value);
@@ -332,6 +394,22 @@ C64_CORE #(.CPU_DIV(FAST ? 8 : 24), .LINE_CLKS(FAST ? 0 : 1536),
                     vic.rY < 610 || vic.rY > 612)
                     $fatal(1, "ERRORE: sincronismo video");
             end
+
+            // caratteri in RAM a $2000 (D018 = $18): la casella 5 ha
+            // il codice $2A, di cui si disegna la prima riga
+            keys_state(64'd0, 8'd4);
+            write_block(8'hA6, 16'h2150, 8'hB4);
+            #20_000;
+            keys_state(64'd0, 8'd0);
+            dut.oD018 = 8'h18;
+            check_cell(8'b10110100, vic.rCOLOR[5], 4'd0, 4'd0, 0);
+
+            // multicolore: coppie 10 11 01 00
+            dut.oD016 = 8'hD8;
+            dut.oBACK1 = 4'd2;
+            dut.oBACK2 = 4'd5;
+            write_block(8'hA7, 16'h0805, 8'h0D);     // colore col bit 3
+            check_cell(8'b10110100, 4'hD, 4'd2, 4'd5, 1);
             $display("RISULTATO: SISTEMA SUPERATO");
             $finish;
         end
