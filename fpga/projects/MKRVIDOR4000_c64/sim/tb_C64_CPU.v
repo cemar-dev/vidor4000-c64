@@ -37,7 +37,7 @@ module tb_C64_CPU;
     wire [15:0] v_addr, lb_data;
     wire [7:0]  v_data, line, d011, d016, d018;
     wire [6:0]  lb_addr;
-    wire [4:0]  mode0, mode1;
+    wire [14:0] mode0, mode1;
     wire [1:0]  bank;
     wire [3:0]  back1, back2, back3;
 
@@ -165,6 +165,27 @@ C64_CORE #(.CPU_DIV(FAST ? 8 : 24), .LINE_CLKS(FAST ? 0 : 1536),
             4'd14: rgb = 24'h6C5EB5; default: rgb = 24'h959595;
         endcase
     endfunction
+
+    // otto punti del C64 dalla riga video vy, a partire da x0
+    task check_px(input integer vy, input integer x0, input [31:0] exp,
+                  input [8*24-1:0] what);
+        integer x;
+        reg [3:0] c;
+        begin
+            @(negedge vs); @(negedge vs);
+            wait (vic.rY == vy && vic.rX == 10'd0);
+            wait (vic.rX == 44 + 2 * x0);
+            for (x = 0; x < 8; x = x + 1) begin
+                @(negedge vclk);
+                c = exp[4*(7 - x) +: 4];
+                if ({r, g, b} !== rgb(c))
+                    $fatal(1, "ERRORE: %0s, punto %0d = %h, atteso %h",
+                           what, x, {r, g, b}, rgb(c));
+                @(negedge vclk);
+            end
+            $display("%0s corretto", what);
+        end
+    endtask
 
     // riga 0 della casella 5 con sopra uno sprite
     task check_sprite(input [7:0] spr, input [7:0] bits, input [3:0] sc,
@@ -485,6 +506,46 @@ C64_CORE #(.CPU_DIV(FAST ? 8 : 24), .LINE_CLKS(FAST ? 0 : 1536),
             if (dut.rD01E !== 8'h03 || dut.rD01F !== 8'h03)
                 $fatal(1, "ERRORE: collisioni %h %h", dut.rD01E, dut.rD01F);
             dut.oSPR_EN = 8'h00;
+
+            // bitmap a $2000, colori nello schermo: casella 5 = $52
+            keys_state(64'd0, 8'd4);
+            write_block(8'hA6, 16'h0404, 8'h00);
+            write_block(8'hA6, 16'h0405, 8'h52);
+            write_block(8'hA6, 16'h2020, 8'h00);
+            write_block(8'hA6, 16'h2028, 8'hB4);
+            #20_000;
+            keys_state(64'd0, 8'd0);
+            dut.oD011 = 8'h3B;
+            check_px(88, 40, {4'd5, 4'd2, 4'd5, 4'd5, 4'd2, 4'd5, 4'd2, 4'd2},
+                     "bitmap");
+
+            // bitmap multicolore: coppie 10 11 01 00
+            dut.oD016 = 8'hD8;
+            check_px(88, 40, {4'd2, 4'd2, 4'hD, 4'hD, 4'd5, 4'd5, back, back},
+                     "bitmap multicolore");
+
+            // scorrimento orizzontale di 3 punti
+            dut.oD016 = 8'hCB;
+            check_px(88, 40, {4'd0, 4'd0, 4'd0, 4'd5, 4'd2, 4'd5, 4'd5, 4'd2},
+                     "scorrimento X");
+
+            // scorrimento verticale: la prima riga scende di un punto
+            dut.oD016 = 8'hC8;
+            dut.oD011 = 8'h3C;
+            check_px(90, 40, {4'd5, 4'd2, 4'd5, 4'd5, 4'd2, 4'd5, 4'd2, 4'd2},
+                     "scorrimento Y");
+            check_px(88, 40, {8{back}}, "riga vuota in alto");
+
+            // 38 colonne: i primi 7 punti diventano bordo
+            dut.oD011 = 8'h3B;
+            dut.oD016 = 8'hC0;
+            keys_state(64'd0, 8'd4);
+            write_block(8'hA6, 16'h0400, 8'h00);
+            #20_000;
+            keys_state(64'd0, 8'd0);
+            check_px(88, 0, {{7{border}}, 4'd0}, "38 colonne");
+            dut.oD016 = 8'hC8;
+            dut.oD011 = 8'h1B;
             $display("RISULTATO: SISTEMA SUPERATO");
             $finish;
         end
