@@ -5,7 +5,7 @@
 //                   alla Vidor con un cavo a Y alimentato. Layout italiano.
 //                   Esc = RUN/STOP, F9 = RUN/STOP+RESTORE, F12 = reset,
 //                   Ctrl sinistro = CTRL, Alt sinistro = tasto Commodore.
-//                   F10 = menu dei programmi (.PRG e .D64 in /c64).
+//                   F10 = menu dei programmi (.PRG, .P00, .D64 e .T64 in /c64).
 //                   F11 = joystick in porta 2 (Maiusc+F11 = porta 1),
 //                   di nuovo F11 per tornare alle frecce. Con il joystick:
 //                   frecce = direzioni, Ctrl destro o AltGr = fuoco.
@@ -189,13 +189,15 @@ const int RIGHE = 20;
 struct Programma {
   char nome[17];
   uint8_t traccia, settore;    // solo dentro un .D64
+  uint16_t indirizzo, lungo;   // solo dentro un .T64
+  uint32_t inizio;
 };
 
 Programma elenco[MAX_VOCI];
 int quanti = 0, scelto = 0;
 bool menuAperto = false;
 bool nelDisco = false;
-char disco[13];                // nome del .D64 aperto
+char disco[13];                // nome del .D64 o .T64 aperto
 volatile int comandoMenu = M_NIENTE;
 
 String percorso(const char *nome) {
@@ -205,6 +207,11 @@ String percorso(const char *nome) {
 bool finisceCon(const char *nome, const char *fine) {
   int n = strlen(nome), m = strlen(fine);
   return n > m && strcasecmp(nome + n - m, fine) == 0;
+}
+
+// .D64 e .T64 contengono un elenco di programmi
+bool contenitore(const char *nome) {
+  return finisceCon(nome, ".D64") || finisceCon(nome, ".T64");
 }
 
 void elencaFile() {
@@ -217,7 +224,8 @@ void elencaFile() {
     File f = cartella.openNextFile();
     if (!f) break;
     if (!f.isDirectory() &&
-        (finisceCon(f.name(), ".PRG") || finisceCon(f.name(), ".D64"))) {
+        (finisceCon(f.name(), ".PRG") || finisceCon(f.name(), ".P00") ||
+         contenitore(f.name()))) {
       strncpy(elenco[quanti].nome, f.name(), 16);
       elenco[quanti].nome[16] = 0;
       quanti++;
@@ -240,12 +248,63 @@ bool leggiSettore(File &f, int traccia, int settore, uint8_t *dati) {
   return f.seek(n * 256) && f.read(dati, 256) == 256;
 }
 
+uint32_t numero(const uint8_t *p, int byte) {
+  uint32_t n = 0;
+  while (byte--) n = (n << 8) | p[byte];
+  return n;
+}
+
+// .T64: 64 byte di intestazione, poi 32 byte per ogni programma
+void elencaNastro(File &f) {
+  uint8_t e[32];
+  uint32_t totale = f.size();
+  if (!f.seek(32) || f.read(e, 32) != 32) return;
+  int voci = numero(e + 2, 2);             // posti nell'elenco
+  if (voci < 1) voci = 1;                  // certi file scrivono 0
+  if (voci > MAX_VOCI) voci = MAX_VOCI;
+
+  for (int i = 0; i < voci && quanti < MAX_VOCI; i++) {
+    if (!f.seek(64 + i * 32) || f.read(e, 32) != 32) break;
+    uint32_t inizio = numero(e + 8, 4);
+    if (e[0] == 0 || inizio < 64 || inizio >= totale) continue;
+
+    // l'indirizzo finale e' spesso sbagliato: non si va oltre il
+    // programma seguente o la fine del file
+    uint32_t limite = totale;
+    for (int k = 0; k < voci; k++) {
+      uint8_t a[4];
+      if (!f.seek(64 + k * 32 + 8) || f.read(a, 4) != 4) break;
+      uint32_t altro = numero(a, 4);
+      if (altro > inizio && altro < limite) limite = altro;
+    }
+    uint32_t da = numero(e + 2, 2), fino = numero(e + 4, 2);
+    uint32_t lungo = limite - inizio;
+    if (fino > da && fino - da < lungo) lungo = fino - da;
+    if (lungo > 0xFFFF) lungo = 0xFFFF;
+
+    Programma &p = elenco[quanti++];
+    p.indirizzo = da;
+    p.lungo = lungo;
+    p.inizio = inizio;
+    int n = 16;
+    while (n > 0 && (e[15 + n] == 0x20 || e[15 + n] == 0xA0 || !e[15 + n]))
+      n--;
+    memcpy(p.nome, e + 16, n);
+    p.nome[n] = 0;
+  }
+}
+
 void elencaDisco() {
   quanti = 0;
   scelto = 0;
   nelDisco = true;
   File f = SD.open(percorso(disco).c_str());
   if (!f) return;
+  if (finisceCon(disco, ".T64")) {
+    elencaNastro(f);
+    f.close();
+    return;
+  }
   uint8_t s[256];
   int traccia = 18, settore = 1;
   for (int giro = 0; giro < 19 && leggiSettore(f, traccia, settore, s); giro++) {
@@ -343,15 +402,30 @@ void carica(int voce) {
   int traccia = elenco[voce].traccia, settore = elenco[voce].settore;
   bool primo = true;
 
+  bool nastro = nelDisco && finisceCon(disco, ".T64");
+  bool dischetto = nelDisco && !nastro;
+  uint32_t resto = 0;
+  if (nastro) {                // indirizzo e lunghezza sono nell'elenco
+    indirizzo = fine = elenco[voce].indirizzo;
+    resto = elenco[voce].lungo;
+    f.seek(elenco[voce].inizio);
+    primo = false;
+  } else if (!nelDisco && finisceCon(elenco[voce].nome, ".P00")) {
+    f.seek(26);                // intestazione, poi e' un .PRG
+  }
+
   for (int giro = 0; giro < 800; giro++) {
     int inizio = 0, n = 0;
-    if (nelDisco) {
+    if (dischetto) {
       // ogni settore: traccia e settore successivi, poi 254 byte
       if (!leggiSettore(f, traccia, settore, s)) break;
       inizio = 2;
       n = s[0] ? 254 : s[1] - 1;
       traccia = s[0];
       settore = s[1];
+    } else if (nastro) {
+      n = f.read(s, resto < sizeof(s) ? resto : sizeof(s));
+      if (n > 0) resto -= n;
     } else {
       n = f.read(s, sizeof(s));
     }
@@ -367,7 +441,8 @@ void carica(int voce) {
     if (fine + n > 0x10000) n = 0x10000 - fine;
     scrivi(0xA6, fine, s + inizio, n);
     fine += n;
-    if (nelDisco ? traccia == 0 : f.available() == 0) break;
+    if (dischetto ? traccia == 0 : nastro ? resto == 0 : f.available() == 0)
+      break;
   }
   f.close();
 
@@ -409,7 +484,7 @@ void eseguiMenu(int c) {
     if (!nelDisco) { chiudiMenu(); return; }
     elencaFile();
   } else if (c == M_INVIO && quanti > 0) {
-    if (!nelDisco && finisceCon(elenco[scelto].nome, ".D64")) {
+    if (!nelDisco && contenitore(elenco[scelto].nome)) {
       strncpy(disco, elenco[scelto].nome, sizeof(disco) - 1);
       elencaDisco();
     } else {
