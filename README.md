@@ -4,7 +4,7 @@ Hardware emulator of the Commodore 64 for the **Arduino MKR Vidor 4000**, implem
 
 The goal is a Commodore 64 that can be used on an HDMI TV, with a USB keyboard, a PlayStation 4 controller and programs loaded from a microSD card.
 
-> **Work in progress:** BASIC works with a USB keyboard, programs load from microSD and some games using character graphics and sprites are playable with the keyboard as a joystick. Bitmap graphics, sound and the controller are still missing, so many games do not work yet.
+> **Work in progress:** BASIC works with a USB keyboard, programs load from microSD and some games using character graphics, sprites and smooth scrolling are playable with the keyboard as a joystick. Sound and the controller are still missing, so many games do not work yet.
 
 ## Project status
 
@@ -19,13 +19,16 @@ The goal is a Commodore 64 that can be used on an HDMI TV, with a USB keyboard, 
 | CIA 6526: ports and timer A | works on the board |
 | Keyboard from the serial monitor | works on the board |
 | USB keyboard (including wireless with receiver) | works on the board |
-| Program menu for `.prg` and `.d64` files on microSD | works on the board |
+| Program menu for `.prg`, `.d64` and `.t64` files on microSD | works on the board |
+| `.p00` files in the program menu | tested on a PC only |
 | Sync between the C64 raster and the HDMI video | works on the board |
 | VIC-II: 40×25 text mode, custom character sets, video banks | works on the board |
 | VIC-II: multicolor text and extended background color | tested in simulation |
 | Joystick emulated with the keyboard | works on the board |
 | VIC-II: sprites and collisions | works on the board |
-| VIC-II: bitmap modes, smooth scrolling | to do |
+| VIC-II: smooth scrolling | works on the board |
+| VIC-II: bitmap modes, 38 columns and 24 rows | tested in simulation |
+| VIC-II: CPU cycle stealing (badlines) | to do |
 | Rest of the CIA chips | to do |
 | SID (sound) | to do |
 | PS4 controller | to do |
@@ -111,19 +114,19 @@ Special keys are written in curly braces: `{stop}` `{restore}` `{reset}` `{clr}`
 
 ## Loading programs
 
-Copy `.prg` and `.d64` files into the `/c64` folder of the microSD card, with names of **at most 8 characters** (for example `GAME1.D64`). `.tap` and `.t64` files are not supported.
+Copy `.prg`, `.p00`, `.d64` and `.t64` files into the `/c64` folder of the microSD card, with names of **at most 8 characters** (for example `GAME1.D64`). `.tap` files are not supported.
 
 1. Press **F10** (serial monitor: `{menu}`).
-2. Choose with the arrow keys and press Enter; left and right change page. Choosing a `.d64` opens the list of programs it contains.
+2. Choose with the arrow keys and press Enter; left and right change page. Choosing a `.d64` or `.t64` opens the list of programs it contains.
 3. Esc (`{stop}`) goes back or closes the menu, and the previous screen returns.
 
 Loading a program restarts the C64. BASIC programs start by themselves with `RUN`; machine-language programs with a different start address must be started with `SYS`.
 
 Current limitations:
 
-- the program must be a single file: programs that load further parts from disk do not work;
+- the program must be a single file: programs that load further parts from disk or tape do not work;
 - no fast loaders or copy protections (that would require emulating the 1541 drive);
-- bitmap modes and smooth scrolling are not implemented yet, so some games look wrong or show nothing.
+- the VIC-II does not steal cycles from the CPU yet, so games that change graphics in the middle of the screen may shake now and then.
 
 ## What you see
 
