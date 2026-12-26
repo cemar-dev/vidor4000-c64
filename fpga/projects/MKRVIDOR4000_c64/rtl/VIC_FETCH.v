@@ -4,6 +4,8 @@
  * anticipo: qui si leggono dalla SDRAM i 40 codici dello schermo e,
  * se i caratteri stanno in RAM, anche i 40 byte del loro disegno.
  * Se invece sono quelli della ROM li pesca il video dalla sua copia.
+ * In modo bitmap i 40 byte del disegno vengono dalla bitmap, e i
+ * codici dello schermo diventano i colori.
  * Poi, per ogni sprite che passa sulla riga, si leggono il puntatore
  * (in coda allo schermo, da +$3F8) e i 3 byte del disegno.
  */
@@ -44,9 +46,11 @@ module VIC_FETCH
     output reg [15:0] oLB_DATA,
 
     // modo di ciascuno dei due buffer:
-    // {schermo acceso, sfondo esteso, multicolore, ROM, meta' della ROM}
-    output reg [4:0]  oMODE0,
-    output reg [4:0]  oMODE1,
+    // {bitmap, scorrimento X (3), 40 colonne, 25 righe, riga vuota,
+    //  scorrimento Y (3), schermo acceso, sfondo esteso, multicolore,
+    //  ROM, meta' della ROM}
+    output reg [14:0] oMODE0,
+    output reg [14:0] oMODE1,
 
     // sprite delle due righe: {banco, numero} =
     // {X, colore, multicolore, largo, dietro, 24 punti}
@@ -89,11 +93,17 @@ module VIC_FETCH
     wire       wNEW = rSYNC[2] != rSYNC[1];
     wire       wDEN = rD011[4];
     wire       wECM = rD011[6];
+    wire       wBMM = rD011[5];
+
+    // con lo scorrimento verticale a 3 la riga della finestra e quella
+    // del testo coincidono; fuori dalle 200 righe non c'e' disegno
+    wire [8:0] wTL = {1'b0, rLINE} + 9'd3 - {6'd0, rD011[2:0]};
+    wire       wBLANK = wTL >= 9'd200;
 
     // nei banchi 0 e 2 a $1000-$1FFF il VIC vede la ROM caratteri
-    wire       wROM = !rBANK[0] && rD018[3:2] == 2'b01;
+    wire       wROM = !wBMM && !rBANK[0] && rD018[3:2] == 2'b01;
 
-    wire [9:0] wCELL = {rLINE[7:3], 5'd0} + {2'd0, rLINE[7:3], 3'd0} +
+    wire [9:0] wCELL = {wTL[7:3], 5'd0} + {2'd0, wTL[7:3], 3'd0} +
                        {4'd0, rCOL};                       // riga*40
     wire [7:0] wCHAR = wECM ? {2'b00, iDATA[5:0]} : iDATA;
 
@@ -119,8 +129,8 @@ module VIC_FETCH
         begin
             rSTATE <= S_IDLE;
             oREQ   <= 1'b0;
-            oMODE0 <= 5'd0;
-            oMODE1 <= 5'd0;
+            oMODE0 <= 15'd0;
+            oMODE1 <= 15'd0;
             oSP_ACT0 <= 8'd0;
             oSP_ACT1 <= 8'd0;
         end
@@ -157,12 +167,16 @@ module VIC_FETCH
                     if (rCOL == 6'd0)
                     begin
                         if (rLINE[0])
-                            oMODE1 <= {wDEN, wECM, rD016[4], wROM, rD018[1]};
+                            oMODE1 <= {wBMM, rD016[2:0], rD016[3], rD011[3],
+                                       wBLANK, rD011[2:0], wDEN, wECM,
+                                       rD016[4], wROM, rD018[1]};
                         else
-                            oMODE0 <= {wDEN, wECM, rD016[4], wROM, rD018[1]};
+                            oMODE0 <= {wBMM, rD016[2:0], rD016[3], rD011[3],
+                                       wBLANK, rD011[2:0], wDEN, wECM,
+                                       rD016[4], wROM, rD018[1]};
                     end
 
-                    if (rCOL == 6'd40 || !wDEN)
+                    if (rCOL == 6'd40 || !wDEN || wBLANK)
                         rSTATE <= S_SPR;
                     else
                     begin
@@ -188,7 +202,9 @@ module VIC_FETCH
                         end
                         else
                         begin
-                            oADDR  <= {rBANK, rD018[3:1], wCHAR, rLINE[2:0]};
+                            oADDR  <= wBMM ? {rBANK, rD018[3], wCELL, wTL[2:0]}
+                                          : {rBANK, rD018[3:1], wCHAR,
+                                             wTL[2:0]};
                             rSTATE <= S_GLYPH;
                         end
                     end

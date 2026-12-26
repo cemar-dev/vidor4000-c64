@@ -1,6 +1,6 @@
 /*
- * VIC-II, modi testo 40x25 (normale, multicolore, sfondo esteso) e
- * 8 sprite con le loro collisioni, su 720x576 a 50 Hz. Ogni punto del
+ * VIC-II: testo 40x25 (normale, multicolore, sfondo esteso), bitmap,
+ * scorrimento fine e 8 sprite con le loro collisioni, su 720x576 a 50 Hz. Ogni punto del
  * C64 occupa 2x2 pixel.
  * Le righe arrivano dalla RAM del C64 (VIC_FETCH). La copia di $0400
  * tenuta qui serve al menu (iMENU), che scrive solo sul video.
@@ -33,8 +33,8 @@ module VIC_TEXT
     input            iLB_WE,
     input      [6:0] iLB_ADDR,
     input     [15:0] iLB_DATA,
-    input      [4:0] iMODE0,       // {acceso, esteso, multic., ROM, meta'}
-    input      [4:0] iMODE1,
+    input     [14:0] iMODE0,       // vedi VIC_FETCH
+    input     [14:0] iMODE1,
 
     // sprite delle due righe (VIC_FETCH) e i due colori comuni
     input            iSP_WE,
@@ -114,8 +114,28 @@ module VIC_TEXT
                          rY >= 10'd88 && rY < 10'd488;
     wire [9:0] wPX = rX - 10'd40;
     wire [9:0] wPY = rY - 10'd88;
-    wire [5:0] wCOL = wPX[9:4];
-    wire [4:0] wROW = wPY[8:4];
+    // scorrimento e bordi della riga in uscita (fermi mentre la si
+    // mostra); nel menu lo schermo e' quello normale
+    reg        rMENU1, rMENU2;
+    wire [14:0] wM0 = wPY[1] ? iMODE1 : iMODE0;
+    wire [2:0] wXS = rMENU2 ? 3'd0 : wM0[13:11];
+    wire [2:0] wYS = rMENU2 ? 3'd3 : wM0[7:5];
+    wire       wCSEL = rMENU2 || wM0[10];
+    wire       wRSEL = rMENU2 || wM0[9];
+    wire       wBLANK = !rMENU2 && wM0[8];
+
+    // punto del disegno sotto il pixel
+    wire [8:0] wX = wPX[9:1];
+    wire [8:0] wGX = wX - {6'd0, wXS};
+    wire       wLEFT = wX < {6'd0, wXS};           // ancora sfondo
+    wire [8:0] wGY = {1'b0, wPY[8:1]} + 9'd3 - {6'd0, wYS};
+
+    // con 38 colonne o 24 righe il bordo si allarga
+    wire       wINSIDE = (wCSEL || (wX >= 9'd7 && wX < 9'd311)) &&
+                         (wRSEL || (wPY[8:1] >= 8'd4 && wPY[8:1] < 8'd196));
+
+    wire [5:0] wCOL = wGX[8:3];
+    wire [4:0] wROW = wGY[7:3];
     wire [9:0] wCELL = {wROW, 5'd0} + {2'd0, wROW, 3'd0} + wCOL;  // riga*40
 
     reg [7:0] rSCREEN [0:1023];
@@ -145,6 +165,8 @@ module VIC_TEXT
     reg [3:0] rFG;
     reg       rWIN1, rDE1, rHS1, rVS1;
     reg [2:0] rBITX1, rLINE1;
+    reg       rIDLE1, rIDLEB, rIDLE;    // qui c'e' solo lo sfondo
+    reg       rBMM;
 
     reg [15:0] rLB;
     reg        rBANK1;
@@ -170,10 +192,10 @@ module VIC_TEXT
     // colori scritti dalla CPU, risincronizzati
     reg [3:0] rBORDER1, rBORDER2, rBACK1, rBACK2;
     reg [3:0] rBG1A, rBG1, rBG2A, rBG2, rBG3A, rBG3;
-    reg       rCHARSET1, rCHARSET2, rMENU1, rMENU2;
+    reg       rCHARSET1, rCHARSET2;
 
     // modo della riga in uscita (fermo mentre la si mostra)
-    wire [4:0] wMODE = rBANKB ? iMODE1 : iMODE0;
+    wire [14:0] wMODE = rBANKB ? iMODE1 : iMODE0;
     wire       wMROM = wMODE[1], wMHALF = wMODE[0];
     wire       wMECM = wMODE[3];
 
@@ -187,12 +209,13 @@ module VIC_TEXT
         rFG    <= rCOLOR[wCELL];
         rLB    <= rLINEBUF[{wPY[1], wCOL}];
         rBANK1 <= wPY[1];
-        rWIN1  <= wWINDOW;
+        rWIN1  <= wWINDOW && wINSIDE;
         rDE1   <= !iRESET && rX < 10'd720 && rY < 10'd576;
         rHS1   <= !(rX >= 10'd732 && rX < 10'd796);
         rVS1   <= !(rY >= 10'd581 && rY < 10'd586);
-        rBITX1 <= wPX[3:1];
-        rLINE1 <= wPY[3:1];
+        rBITX1 <= wGX[2:0];
+        rLINE1 <= wGY[2:0];
+        rIDLE1 <= wLEFT || wBLANK;
 
         rCODEB <= rCODE;
         rFGB   <= rFG;
@@ -203,6 +226,8 @@ module VIC_TEXT
         rHSB   <= rHS1;
         rVSB   <= rVS1;
         rBITXB <= rBITX1;
+        rIDLEB <= rIDLE1;
+        rIDLE  <= rIDLEB;
         rLINEB <= rLINE1;
 
         rBITS  <= rFONT[wFADDR];
@@ -212,6 +237,7 @@ module VIC_TEXT
         rMCM   <= !rMENU2 && wMODE[2];
         rECM   <= !rMENU2 && wMECM;
         rDEN   <= rMENU2 || wMODE[4];
+        rBMM   <= !rMENU2 && wMODE[14];
         rFG2   <= rFGB;
         rWIN2  <= rWINB;
         rDE2   <= rDEB;
@@ -239,22 +265,27 @@ module VIC_TEXT
     wire       wDOT  = wBITS[3'd7 - rBITX2];
 
     // multicolore: due punti alla volta, solo se il colore ha il bit 3
-    wire       wMULTI = rMCM && rFG2[3];
+    wire       wMULTI = rMCM && (rBMM || rFG2[3]);
     wire [1:0] wPAIR  = {wBITS[{~rBITX2[2:1], 1'b1}],
                          wBITS[{~rBITX2[2:1], 1'b0}]};
 
-    // sfondo esteso: i due bit alti del codice scelgono lo sfondo
-    wire [3:0] wPAPER = !rECM ? rBACK2 :
+    // sfondo esteso: i due bit alti del codice scelgono lo sfondo.
+    // In bitmap il codice da' i due colori della casella
+    wire [3:0] wPAPER = rIDLE ? rBACK2 :
+                        rBMM ? rCODE3[3:0] :
+                        !rECM ? rBACK2 :
                         rCODE3[7:6] == 2'd0 ? rBACK2 :
                         rCODE3[7:6] == 2'd1 ? rBG1 :
                         rCODE3[7:6] == 2'd2 ? rBG2 : rBG3;
 
-    wire [3:0] wMC = wPAIR == 2'd0 ? rBACK2 :
-                     wPAIR == 2'd1 ? rBG1 :
-                     wPAIR == 2'd2 ? rBG2 : {1'b0, rFG2[2:0]};
+    wire [3:0] wMC = (rIDLE || wPAIR == 2'd0) ? rBACK2 :
+                     wPAIR == 2'd1 ? (rBMM ? rCODE3[7:4] : rBG1) :
+                     wPAIR == 2'd2 ? (rBMM ? rCODE3[3:0] : rBG2) :
+                     rBMM ? rFG2 : {1'b0, rFG2[2:0]};
 
     // con il colore senza bit 3, in multicolore restano 8 colori
-    wire [3:0] wINK = rMCM ? {1'b0, rFG2[2:0]} : rFG2;
+    wire [3:0] wINK = rBMM ? rCODE3[7:4] :
+                      rMCM ? {1'b0, rFG2[2:0]} : rFG2;
 
     // ------------------------------------------------------------
     // sprite: stesso ritardo del testo (tre stadi)
@@ -357,13 +388,13 @@ module VIC_TEXT
 
     // disegno in primo piano (per priorita' e collisioni): in
     // multicolore le coppie 00 e 01 contano come sfondo
-    wire wFG   = wMULTI ? wPAIR[1] : wDOT;
+    wire wFG   = !rIDLE && (wMULTI ? wPAIR[1] : wDOT);
     wire wVIS  = rWIN2 && rDEN && !rMENU2;
     wire wSHOW = wVIS && wSANY && !(wSBEHIND && wFG);
 
     wire [3:0] wINDEX = (!rWIN2 || !rDEN) ? rBORDER2 :
                         wSHOW ? wSINK :
-                        wMULTI ? wMC : wDOT ? wINK : wPAPER;
+                        wMULTI ? wMC : (wDOT && !rIDLE) ? wINK : wPAPER;
 
     // collisioni: si raccolgono per una riga del C64 (due righe video)
     // e si passano alla CPU dopo l'ultimo punto
