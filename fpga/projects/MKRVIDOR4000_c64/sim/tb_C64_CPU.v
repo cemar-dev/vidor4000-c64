@@ -182,6 +182,64 @@ C64_CORE #(.CPU_DIV(FAST ? 8 : 24), .LINE_CLKS(FAST ? 0 : 1536),
         $display("CIA: orologio TOD a posto");
     end
 
+    // SID da solo: inviluppo, oscillatore e uscita
+    reg        s_wr = 0;
+    reg  [4:0] s_addr = 0;
+    reg  [7:0] s_data = 0;
+    wire [7:0] s_q;
+    wire signed [15:0] s_audio;
+
+    SID sid_prova (.iCLK(clk), .iRESET(c_rst), .iENABLE(1'b1), .iWR(s_wr),
+        .iADDR(s_addr), .iDATA(s_data), .oDATA(s_q), .oAUDIO(s_audio),
+        .oTOGGLE());
+
+    task sid_write(input [4:0] a, input [7:0] d);
+        begin
+            @(negedge clk); s_wr = 1; s_addr = a; s_data = d;
+            @(negedge clk); s_wr = 0;
+        end
+    endtask
+
+    task sid_read(input [4:0] a, output [7:0] d);
+        begin
+            @(negedge clk); s_addr = a; @(negedge clk); d = s_q;
+        end
+    endtask
+
+    initial begin : prova_sid
+        integer i, lo, hi;
+        reg [7:0] v;
+        wait (!c_rst);
+        sid_write(5'h18, 8'h0F);             // volume
+        sid_write(5'h0E, 8'h00);             // voce 3: circa 1 kHz
+        sid_write(5'h0F, 8'h43);
+        sid_write(5'h13, 8'h00);             // attacco e decadimento minimi
+        sid_write(5'h14, 8'hA0);             // sostegno 10
+        sid_write(5'h12, 8'h21);             // dente di sega, gate
+        repeat (2340) @(negedge clk);        // l'attacco dura 255 x 9
+        sid_read(5'h1C, v);
+        if (v < 8'hF0) $fatal(1, "ERRORE: attacco SID %h", v);
+        repeat (6000) @(negedge clk);
+        sid_read(5'h1C, v);
+        if (v !== 8'hAA) $fatal(1, "ERRORE: sostegno SID %h", v);
+        lo = 0; hi = 0;
+        for (i = 0; i < 3000; i = i + 1) begin
+            @(negedge clk);
+            if (s_audio < lo) lo = s_audio;
+            if (s_audio > hi) hi = s_audio;
+        end
+        if (hi - lo < 3000) $fatal(1, "ERRORE: suono SID %0d %0d", lo, hi);
+        sid_write(5'h12, 8'h20);             // rilascio
+        repeat (20000) @(negedge clk);
+        sid_read(5'h1C, v);
+        if (v !== 8'h00) $fatal(1, "ERRORE: rilascio SID %h", v);
+        sid_write(5'h12, 8'h81);             // rumore: valori che cambiano
+        sid_read(5'h1B, v);
+        repeat (5000) @(negedge clk);
+        if (s_q === v) $fatal(1, "ERRORE: rumore SID %h", v);
+        $display("SID: inviluppo, forme d'onda e uscita a posto");
+    end
+
     reg [7:0] rom [0:20479];
     reg [8*256-1:0] file;
     reg [15:0] sum;

@@ -40,11 +40,24 @@ module tb_HDMI;
     wire [2:0] tmds;
     wire tmds_clk;
 
+    // come il SID: un campione nuovo circa ogni microsecondo, con un
+    // clock suo; onda quadra di circa 1 kHz
+    reg [15:0] audio = 16'h0800;
+    reg        audio_tgl = 0;
+    integer    na = 0;
+    initial forever begin
+        #1015.9;
+        na = na + 1;
+        if (na % 492 == 0) audio = -audio;
+        #0.1 audio_tgl = ~audio_tgl;
+    end
+
     VIDEO_TEST video (.iCLK(clk_pix), .iRESET(reset), .oRED(r), .oGREEN(g),
         .oBLUE(b), .oHSYNC(hs), .oVSYNC(vs), .oDE(de));
 
     HDMI_TX tx (.iCLK_PIXEL(clk_pix), .iCLK_BIT(clk_bit), .iRESET(reset),
         .iRED(r), .iGREEN(g), .iBLUE(b), .iHSYNC(hs), .iVSYNC(vs), .iDE(de),
+        .iAUDIO(audio), .iAUDIO_TOGGLE(audio_tgl),
         .oTMDS(tmds), .oTMDS_CLK(tmds_clk));
 
     // ------------------------------------------------------------
