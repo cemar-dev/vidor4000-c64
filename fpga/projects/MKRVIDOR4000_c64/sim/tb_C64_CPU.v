@@ -155,6 +155,7 @@ C64_CORE #(.CPU_DIV(FAST ? 8 : 24), .LINE_CLKS(FAST ? 0 : 1536),
     wire [7:0] c_q;
 
     CIA_TIMERS cia_prova (.iCLK(clk), .iRESET(c_rst), .iENABLE(c_en),
+        .iCPU(c_en),
         .iSEL(1'b1), .iWE(c_we), .iADDR(c_addr), .iDATA(c_data), .oDATA(c_q),
         .oIRQ(), .iTOD(c_tod), .oPB_ON(), .oPB());
 
@@ -448,6 +449,18 @@ C64_CORE #(.CPU_DIV(FAST ? 8 : 24), .LINE_CLKS(FAST ? 0 : 1536),
             code(8'hEA); code(8'hEA); code(8'hEA); code(8'hEA);
             op3(8'hAD, 16'hDC01); op3(8'h8D, 16'h0408);
             poke(16'hDC0E, 8'h00);
+            // cicli rubati dal VIC: la stessa attesa (1279 cicli),
+            // misurata con il timer A a schermo acceso e con gli sprite
+            poke(16'hD011, 8'h1B);                   // schermo acceso
+            measure(16'h0409);
+            poke(16'hD011, 8'h0B);                   // spento: nessuna
+            measure(16'h040B);                       // riga cattiva
+            for (n = 0; n < 8; n = n + 1)
+                poke(16'hD001 + 2*n, 8'h64);         // 8 sprite a riga 100
+            poke(16'hD015, 8'hFF);
+            measure(16'h040D);
+            poke(16'hD015, 8'h00);
+            poke(16'hD011, 8'h1B);                   // schermo di nuovo acceso
             poke(16'hDC02, 8'hFF);                   // PA uscite
             poke(16'hDC00, 8'hFD);                   // colonna 1
             op3(8'hAD, 16'hDC01); op2(8'hC9, 8'hFF); // aspetta un tasto
@@ -463,6 +476,28 @@ C64_CORE #(.CPU_DIV(FAST ? 8 : 24), .LINE_CLKS(FAST ? 0 : 1536),
             rom[8192 + 16'h1FFE] = 8'h00; rom[8192 + 16'h1FFF] = 8'hE3;
         end
     endtask
+
+    // aspetta la riga 100 di un quadro nuovo, poi misura con il timer A
+    // un ciclo di attesa e salva il timer a dest, dest+1
+    task measure(input [15:0] dest);
+        begin
+            op3(8'hAD, 16'hD012); op2(8'hC9, 8'h20); op2(8'hD0, 8'hF9);
+            op3(8'hAD, 16'hD012); op2(8'hC9, 8'h64); op2(8'hD0, 8'hF9);
+            poke(16'hDC04, 8'hFF);
+            poke(16'hDC05, 8'hFF);
+            poke(16'hDC0E, 8'h11);                   // carica e parte
+            op2(8'hA2, 8'h00);                       // LDX #0
+            code(8'hCA);                             // DEX
+            op2(8'hD0, 8'hFD);                       // BNE
+            poke(16'hDC0E, 8'h00);
+            op3(8'hAD, 16'hDC04); op3(8'h8D, dest);
+            op3(8'hAD, 16'hDC05); op3(8'h8D, dest + 16'd1);
+        end
+    endtask
+
+    function [15:0] used(input [15:0] a);    // cicli passati sul timer
+        used = 16'hFFFF - {memory.mem[a + 16'd1][7:0], memory.mem[a][7:0]};
+    endfunction
 
     function ready_on_screen(input dummy);
         integer i;
@@ -504,6 +539,16 @@ C64_CORE #(.CPU_DIV(FAST ? 8 : 24), .LINE_CLKS(FAST ? 0 : 1536),
                 $fatal(1, "ERRORE: orologio TOD %h", memory.mem[16'h0407]);
             if (memory.mem[16'h0408] !== 16'h00BF)
                 $fatal(1, "ERRORE: timer su PB6 %h", memory.mem[16'h0408]);
+            $display("attesa: %0d cicli a schermo acceso, %0d spento, %0d con 8 sprite",
+                     used(16'h0409), used(16'h040B), used(16'h040D));
+            if (used(16'h040B) < 1275 || used(16'h040B) > 1300)
+                $fatal(1, "ERRORE: attesa a schermo spento");
+            if (used(16'h0409) < used(16'h040B) + 75 ||
+                used(16'h0409) > used(16'h040B) + 190)
+                $fatal(1, "ERRORE: righe cattive");
+            if (used(16'h040D) < used(16'h040B) + 250 ||
+                used(16'h040D) > used(16'h040B) + 450)
+                $fatal(1, "ERRORE: cicli degli sprite");
             if (vic.rSCREEN[0] !== 8'h5A || vic.rSCREEN[2] !== 8'h0B)
                 $fatal(1, "ERRORE: %h %h", vic.rSCREEN[0], vic.rSCREEN[2]);
             #100_000;
