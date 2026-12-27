@@ -4,7 +4,7 @@ Hardware emulator of the Commodore 64 for the **Arduino MKR Vidor 4000**, implem
 
 The goal is a Commodore 64 that can be used on an HDMI TV, with a USB keyboard, a PlayStation 4 controller and programs loaded from a microSD card.
 
-> **Work in progress:** BASIC works with a USB keyboard, programs load from microSD and some games using character graphics, sprites and smooth scrolling are playable with the keyboard as a joystick. Sound and the controller are still missing, so many games do not work yet.
+> **Work in progress:** BASIC works with a USB keyboard, programs load from microSD and some games run with sound over HDMI, using the keyboard as a joystick. The SID filter, the controller and the disk drive are still missing, so many programs do not work or do not sound right yet.
 
 ## Project status
 
@@ -29,10 +29,13 @@ The goal is a Commodore 64 that can be used on an HDMI TV, with a USB keyboard, 
 | VIC-II: smooth scrolling, also changed in the middle of the screen (split under a status bar) | works on the board |
 | VIC-II: bitmap modes | works on the board |
 | VIC-II: 38 columns and 24 rows | tested in simulation |
-| VIC-II: CPU cycle stealing (badlines) | to do |
+| VIC-II: CPU cycle stealing (badlines and sprites) | works on the board |
 | CIA 6526: time-of-day alarm, timer outputs on port B | tested in simulation |
 | CIA 6526: serial input, CNT and FLAG pins (needed for disk and tape) | to do |
-| SID (sound) | to do |
+| HDMI audio, 48 kHz | works on the board |
+| SID: three voices, four waveforms, ADSR envelopes, volume | works on the board |
+| SID: sync, ring modulation, combined waveforms (approximated), oscillator and envelope readback | implemented, not checked on the board |
+| SID: filter | to do |
 | PS4 controller | to do |
 | Disk drive (`LOAD` from BASIC, multi-file games) | to do |
 
@@ -41,7 +44,7 @@ At power-on the board tests the SDRAM once, reads the ROMs from the microSD card
 ## What you need
 
 - Arduino MKR Vidor 4000
-- a micro HDMI cable and a TV or monitor that accepts 576p at 50 Hz
+- a micro HDMI cable and a TV or monitor that accepts 576p at 50 Hz (sound needs speakers on the TV or monitor)
 - a USB cable to upload the sketch
 - for the USB keyboard: a wired keyboard or one with a receiver, a Y (OTG) cable and a power supply
 - Arduino MKR MEM Shield and a FAT32-formatted microSD card
@@ -127,7 +130,7 @@ Current limitations:
 
 - the program must be a single file: programs that load further parts from disk or tape do not work;
 - no fast loaders or copy protections (that would require emulating the 1541 drive);
-- the VIC-II does not steal cycles from the CPU yet, so effects that depend on exact CPU timing, including random numbers read from a running timer, may show glitches.
+- the SID has no filter yet, so music and effects that use it sound harsher than on a real C64.
 
 ## What you see
 
@@ -137,7 +140,7 @@ Current limitations:
 
 ## Simulations
 
-The **SDRAM Controller Simulation** workflow tests the SDRAM controller, the self-test, the video output and the complete system. The last one uses GHDL and Verilator (`sh tools/sim_cpu.sh`) with a small test KERNAL, without any Commodore ROM. If you have the ROMs you can simulate the real boot: `ROMS=folder SALVA=$PWD/screen.ppm sh tools/sim_cpu.sh` (several minutes).
+The **SDRAM Controller Simulation** workflow tests the SDRAM controller, the self-test, the HDMI video and audio output and the complete system. The last one uses GHDL and Verilator (`sh tools/sim_cpu.sh`) with a small test KERNAL, without any Commodore ROM. If you have the ROMs you can simulate the real boot: `ROMS=folder SALVA=$PWD/screen.ppm sh tools/sim_cpu.sh` (several minutes).
 
 ## Layout
 
