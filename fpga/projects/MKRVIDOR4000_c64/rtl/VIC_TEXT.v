@@ -33,8 +33,8 @@ module VIC_TEXT
     input            iLB_WE,
     input      [6:0] iLB_ADDR,
     input     [15:0] iLB_DATA,
-    input     [14:0] iMODE0,       // vedi VIC_FETCH
-    input     [14:0] iMODE1,
+    input     [19:0] iMODE0,       // vedi VIC_FETCH
+    input     [19:0] iMODE1,
 
     // sprite delle due righe (VIC_FETCH) e i due colori comuni
     input            iSP_WE,
@@ -95,15 +95,17 @@ module VIC_TEXT
         if (iLB_WE)
             rLINEBUF[iLB_ADDR] <= iLB_DATA;
 
-    // ogni riga del C64 dura due righe video; la richiesta parte due
-    // righe video prima di quella in cui si vede
+    // ogni riga del C64 dura due righe video; la richiesta parte una
+    // riga video prima di quella in cui si vede, cioe' a meta' della
+    // riga raster precedente: i giochi che cambiano i registri
+    // all'inizio di una riga vengono visti in tempo
     wire [9:0] wAHEAD = rY - 10'd86;
 
     initial oLINE_REQ = 1'b0;
 
     always @(posedge iCLK)
         if (!iRESET && rX == 10'd0 && rY >= 10'd86 && rY < 10'd486 &&
-            !rY[0])
+            rY[0])
         begin
             oLINE     <= wAHEAD[8:1];
             oLINE_REQ <= ~oLINE_REQ;
@@ -117,18 +119,18 @@ module VIC_TEXT
     // scorrimento e bordi della riga in uscita (fermi mentre la si
     // mostra); nel menu lo schermo e' quello normale
     reg        rMENU1, rMENU2;
-    wire [14:0] wM0 = wPY[1] ? iMODE1 : iMODE0;
-    wire [2:0] wXS = rMENU2 ? 3'd0 : wM0[13:11];
-    wire [2:0] wYS = rMENU2 ? 3'd3 : wM0[7:5];
-    wire       wCSEL = rMENU2 || wM0[10];
-    wire       wRSEL = rMENU2 || wM0[9];
-    wire       wBLANK = !rMENU2 && wM0[8];
+    wire [19:0] wM0 = wPY[1] ? iMODE1 : iMODE0;
+    wire [2:0] wXS = rMENU2 ? 3'd0 : wM0[18:16];
+    wire       wCSEL = rMENU2 || wM0[15];
+    wire       wRSEL = rMENU2 || wM0[14];
+    wire       wBLANK = !rMENU2 && wM0[13];
 
     // punto del disegno sotto il pixel
     wire [8:0] wX = wPX[9:1];
     wire [8:0] wGX = wX - {6'd0, wXS};
     wire       wLEFT = wX < {6'd0, wXS};           // ancora sfondo
-    wire [8:0] wGY = {1'b0, wPY[8:1]} + 9'd3 - {6'd0, wYS};
+    // riga di testo e riga del carattere, contate da VIC_FETCH
+    wire [8:0] wGY = rMENU2 ? {1'b0, wPY[8:1]} : {1'b0, wM0[12:5]};
 
     // con 38 colonne o 24 righe il bordo si allarga
     wire       wINSIDE = (wCSEL || (wX >= 9'd7 && wX < 9'd311)) &&
@@ -195,7 +197,7 @@ module VIC_TEXT
     reg       rCHARSET1, rCHARSET2;
 
     // modo della riga in uscita (fermo mentre la si mostra)
-    wire [14:0] wMODE = rBANKB ? iMODE1 : iMODE0;
+    wire [19:0] wMODE = rBANKB ? iMODE1 : iMODE0;
     wire       wMROM = wMODE[1], wMHALF = wMODE[0];
     wire       wMECM = wMODE[3];
 
@@ -237,7 +239,7 @@ module VIC_TEXT
         rMCM   <= !rMENU2 && wMODE[2];
         rECM   <= !rMENU2 && wMECM;
         rDEN   <= rMENU2 || wMODE[4];
-        rBMM   <= !rMENU2 && wMODE[14];
+        rBMM   <= !rMENU2 && wMODE[19];
         rFG2   <= rFGB;
         rWIN2  <= rWINB;
         rDE2   <= rDEB;

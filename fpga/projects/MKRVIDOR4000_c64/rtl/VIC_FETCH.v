@@ -47,10 +47,10 @@ module VIC_FETCH
 
     // modo di ciascuno dei due buffer:
     // {bitmap, scorrimento X (3), 40 colonne, 25 righe, riga vuota,
-    //  scorrimento Y (3), schermo acceso, sfondo esteso, multicolore,
-    //  ROM, meta' della ROM}
-    output reg [14:0] oMODE0,
-    output reg [14:0] oMODE1,
+    //  riga di testo (5), riga del carattere (3), schermo acceso,
+    //  sfondo esteso, multicolore, ROM, meta' della ROM}
+    output reg [19:0] oMODE0,
+    output reg [19:0] oMODE1,
 
     // sprite delle due righe: {banco, numero} =
     // {X, colore, multicolore, largo, dietro, 24 punti}
@@ -95,15 +95,26 @@ module VIC_FETCH
     wire       wECM = rD011[6];
     wire       wBMM = rD011[5];
 
-    // con lo scorrimento verticale a 3 la riga della finestra e quella
-    // del testo coincidono; fuori dalle 200 righe non c'e' disegno
-    wire [8:0] wTL = {1'b0, rLINE} + 9'd3 - {6'd0, rD011[2:0]};
-    wire       wBLANK = wTL >= 9'd200;
+    // Come nel VIC-II, le righe di testo si contano: una nuova riga
+    // parte quando i tre bit bassi del raster (51 + riga della
+    // finestra) sono uguali allo scorrimento verticale. Calcolare la
+    // riga dalla posizione sullo schermo non basta: molti giochi
+    // cambiano lo scorrimento a meta' quadro, sotto il punteggio.
+    reg [4:0] rROW;                 // riga di testo
+    reg [2:0] rRC;                  // riga dentro il carattere
+    reg       rACT;                 // 0 = fra una riga e l'altra
+
+    wire [2:0] wYS = rD011A[2:0];
+    wire       wFIRST = iLINE == 8'd0;
+    wire       wDONE = rACT && rRC == 3'd7;     // riga precedente finita
+    wire       wBAD = iLINE <= 8'd196 && iLINE[2:0] + 3'd3 == wYS;
+
+    wire       wBLANK = !rACT || rROW >= 5'd25;
 
     // nei banchi 0 e 2 a $1000-$1FFF il VIC vede la ROM caratteri
     wire       wROM = !wBMM && !rBANK[0] && rD018[3:2] == 2'b01;
 
-    wire [9:0] wCELL = {wTL[7:3], 5'd0} + {2'd0, wTL[7:3], 3'd0} +
+    wire [9:0] wCELL = {rROW, 5'd0} + {2'd0, rROW, 3'd0} +
                        {4'd0, rCOL};                       // riga*40
     wire [7:0] wCHAR = wECM ? {2'b00, iDATA[5:0]} : iDATA;
 
@@ -129,8 +140,11 @@ module VIC_FETCH
         begin
             rSTATE <= S_IDLE;
             oREQ   <= 1'b0;
-            oMODE0 <= 15'd0;
-            oMODE1 <= 15'd0;
+            oMODE0 <= 20'd0;
+            oMODE1 <= 20'd0;
+            rROW   <= 5'd0;
+            rRC    <= 3'd0;
+            rACT   <= 1'b0;
             oSP_ACT0 <= 8'd0;
             oSP_ACT1 <= 8'd0;
         end
@@ -156,6 +170,30 @@ module VIC_FETCH
                         rN     <= 4'd0;
                         rSTATE <= S_NEXT;
 
+                        if (wFIRST)
+                        begin
+                            // con scorrimento 0-3 la prima riga e'
+                            // partita nei raster sopra la finestra
+                            rROW <= 5'd0;
+                            rACT <= wYS <= 3'd3;
+                            rRC  <= wYS <= 3'd3 ? 3'd3 - wYS : 3'd0;
+                        end
+                        else
+                        begin
+                            if (wDONE)
+                                rROW <= rROW + 1'b1;
+
+                            if (wBAD)
+                            begin
+                                rACT <= 1'b1;
+                                rRC  <= 3'd0;
+                            end
+                            else if (wDONE)
+                                rACT <= 1'b0;
+                            else if (rACT)
+                                rRC <= rRC + 1'b1;
+                        end
+
                         if (iLINE[0])
                             oSP_ACT1 <= 8'd0;
                         else
@@ -168,11 +206,11 @@ module VIC_FETCH
                     begin
                         if (rLINE[0])
                             oMODE1 <= {wBMM, rD016[2:0], rD016[3], rD011[3],
-                                       wBLANK, rD011[2:0], wDEN, wECM,
+                                       wBLANK, rROW, rRC, wDEN, wECM,
                                        rD016[4], wROM, rD018[1]};
                         else
                             oMODE0 <= {wBMM, rD016[2:0], rD016[3], rD011[3],
-                                       wBLANK, rD011[2:0], wDEN, wECM,
+                                       wBLANK, rROW, rRC, wDEN, wECM,
                                        rD016[4], wROM, rD018[1]};
                     end
 
@@ -202,9 +240,9 @@ module VIC_FETCH
                         end
                         else
                         begin
-                            oADDR  <= wBMM ? {rBANK, rD018[3], wCELL, wTL[2:0]}
+                            oADDR  <= wBMM ? {rBANK, rD018[3], wCELL, rRC}
                                           : {rBANK, rD018[3:1], wCHAR,
-                                             wTL[2:0]};
+                                             rRC};
                             rSTATE <= S_GLYPH;
                         end
                     end

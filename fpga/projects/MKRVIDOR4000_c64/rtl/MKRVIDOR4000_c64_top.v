@@ -226,7 +226,7 @@ wire [7:0]  wV_DATA;
 wire        wLB_WE;
 wire [6:0]  wLB_ADDR;
 wire [15:0] wLB_DATA;
-wire [14:0] wMODE0, wMODE1;
+wire [19:0] wMODE0, wMODE1;
 wire [71:0] wSPR_X;
 wire [63:0] wSPR_Y;
 wire [7:0]  wSPR_EN, wSPR_YEXP, wSPR_PRIO, wSPR_MC, wSPR_XEXP;
