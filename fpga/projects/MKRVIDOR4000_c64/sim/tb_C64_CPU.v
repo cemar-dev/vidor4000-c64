@@ -361,6 +361,34 @@ C64_CORE #(.CPU_DIV(FAST ? 8 : 24), .LINE_CLKS(FAST ? 0 : 1536),
             poke(16'hC000, 8'h0B);                   // passa dalla SDRAM
             op3(8'hAD, 16'hC000); op3(8'h8D, 16'h0402);
             poke(16'h0401, 8'h0F);
+            // seriale del CIA1: un byte esce in 16 scadenze del
+            // timer A, contate in X con il timer a colpo singolo
+            poke(16'hDC04, 8'h01);
+            poke(16'hDC05, 8'h00);
+            op3(8'hAD, 16'hDC0D);
+            poke(16'hDC0E, 8'hD9);
+            poke(16'hDC0C, 8'h5A);
+            op2(8'hA2, 8'h00);
+            op2(8'hA9, 8'hD9); op3(8'h8D, 16'hDC0E);
+            op3(8'hAD, 16'hDC0D); op2(8'h85, 8'h03);
+            op2(8'h29, 8'h01); op2(8'hF0, 8'hF7);    // scadenza
+            code(8'hE8);
+            op2(8'hA5, 8'h03); op2(8'h29, 8'h08);
+            op2(8'hF0, 8'hEB);                       // bit 3 di ICR
+            op3(8'h8E, 16'h0404);
+            // CIA2: il timer B conta le scadenze del timer A e il suo
+            // interrupt e' un NMI (vettore in ROM a $E200)
+            poke(16'h0006, 8'h00);
+            poke(16'hDD04, 8'h09);
+            poke(16'hDD05, 8'h00);
+            poke(16'hDD06, 8'h04);
+            poke(16'hDD07, 8'h00);
+            poke(16'hDD0D, 8'h82);
+            poke(16'hDD0F, 8'h59);
+            poke(16'hDD0E, 8'h11);
+            op2(8'hA5, 8'h06); op2(8'hF0, 8'hFC);    // aspetta l'NMI
+            poke(16'hDD0E, 8'h00);
+            op2(8'hA5, 8'h06); op3(8'h8D, 16'h0406);
             poke(16'hDC02, 8'hFF);                   // PA uscite
             poke(16'hDC00, 8'hFD);                   // colonna 1
             op3(8'hAD, 16'hDC01); op2(8'hC9, 8'hFF); // aspetta un tasto
@@ -369,6 +397,9 @@ C64_CORE #(.CPU_DIV(FAST ? 8 : 24), .LINE_CLKS(FAST ? 0 : 1536),
             op3(8'h4C, 16'hE000 + (p - 8192));       // fine
             p = 8192 + 16'h0100;                     // IRQ a $E100
             op2(8'hE6, 8'h02); op3(8'hAD, 16'hDC0D); code(8'h40);
+            p = 8192 + 16'h0200;                     // NMI a $E200
+            op2(8'hE6, 8'h06); op3(8'h2C, 16'hDD0D); code(8'h40);
+            rom[8192 + 16'h1FFA] = 8'h00; rom[8192 + 16'h1FFB] = 8'hE2;
             rom[8192 + 16'h1FFC] = 8'h00; rom[8192 + 16'h1FFD] = 8'hE0;
             rom[8192 + 16'h1FFE] = 8'h00; rom[8192 + 16'h1FFF] = 8'hE1;
         end
@@ -405,6 +436,11 @@ C64_CORE #(.CPU_DIV(FAST ? 8 : 24), .LINE_CLKS(FAST ? 0 : 1536),
 
         if (!real_rom) begin
             wait (vic.rSCREEN[1] == 8'h0F);
+            wait (dut.rPRA1 == 8'hFD);
+            if (memory.mem[16'h0404] !== 16'h0010)
+                $fatal(1, "ERRORE: seriale CIA %h", memory.mem[16'h0404]);
+            if (memory.mem[16'h0406] !== 16'h0001)
+                $fatal(1, "ERRORE: NMI del CIA2 %h", memory.mem[16'h0406]);
             if (vic.rSCREEN[0] !== 8'h5A || vic.rSCREEN[2] !== 8'h0B)
                 $fatal(1, "ERRORE: %h %h", vic.rSCREEN[0], vic.rSCREEN[2]);
             #100_000;
