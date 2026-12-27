@@ -127,7 +127,8 @@ module tb_C64_CPU;
         .oHSYNC(hs), .oVSYNC(vs), .oDE(de));
 
 C64_CORE #(.CPU_DIV(FAST ? 8 : 24), .LINE_CLKS(FAST ? 0 : 1536),
-               .FRAME_TIMEOUT(FAST ? 0 : 600000)) dut (
+               .FRAME_TIMEOUT(FAST ? 0 : 600000),
+               .TOD_DIV(FAST ? 480000 : 240)) dut (
         .iCLK(clk), .iRESET(reset | ~init_done | ~loaded | c64_reset),
         .iKEYS(keys), .iRESTORE(restore), .iPAUSE(pause),
         .iJOY1(joy1), .iJOY2(joy2), .iFRAME(frame),
@@ -377,7 +378,7 @@ C64_CORE #(.CPU_DIV(FAST ? 8 : 24), .LINE_CLKS(FAST ? 0 : 1536),
             op2(8'hF0, 8'hEB);                       // bit 3 di ICR
             op3(8'h8E, 16'h0404);
             // CIA2: il timer B conta le scadenze del timer A e il suo
-            // interrupt e' un NMI (vettore in ROM a $E200)
+            // interrupt e' un NMI (vettore in ROM a $E400)
             poke(16'h0006, 8'h00);
             poke(16'hDD04, 8'h09);
             poke(16'hDD05, 8'h00);
@@ -389,19 +390,43 @@ C64_CORE #(.CPU_DIV(FAST ? 8 : 24), .LINE_CLKS(FAST ? 0 : 1536),
             op2(8'hA5, 8'h06); op2(8'hF0, 8'hFC);    // aspetta l'NMI
             poke(16'hDD0E, 8'h00);
             op2(8'hA5, 8'h06); op3(8'h8D, 16'h0406);
+            // TOD: dalle 11:59:59.9 del mattino, un decimo dopo sono le
+            // 12 del pomeriggio e la sveglia alza il bit 2 di ICR
+            poke(16'hDC0F, 8'h80);                   // sveglia
+            poke(16'hDC0B, 8'h92);
+            poke(16'hDC0A, 8'h00);
+            poke(16'hDC09, 8'h00);
+            poke(16'hDC08, 8'h00);
+            poke(16'hDC0F, 8'h00);                   // orologio
+            poke(16'hDC0B, 8'h11);
+            poke(16'hDC0A, 8'h59);
+            poke(16'hDC09, 8'h59);
+            op3(8'hAD, 16'hDC0D);
+            poke(16'hDC08, 8'h09);                   // parte
+            op3(8'hAD, 16'hDC0D); op2(8'h29, 8'h04);
+            op2(8'hF0, 8'hF9);
+            op3(8'hAD, 16'hDC0B); op3(8'h8D, 16'h0407);
+            op3(8'hAD, 16'hDC08);
+            // timer A a colpo singolo su PB6 con inversione: finisce basso
+            poke(16'hDC04, 8'h04);
+            poke(16'hDC05, 8'h00);
+            poke(16'hDC0E, 8'h1F);
+            code(8'hEA); code(8'hEA); code(8'hEA); code(8'hEA);
+            op3(8'hAD, 16'hDC01); op3(8'h8D, 16'h0408);
+            poke(16'hDC0E, 8'h00);
             poke(16'hDC02, 8'hFF);                   // PA uscite
             poke(16'hDC00, 8'hFD);                   // colonna 1
             op3(8'hAD, 16'hDC01); op2(8'hC9, 8'hFF); // aspetta un tasto
             op2(8'hF0, 8'hF9);
             op3(8'h8D, 16'h0403);
             op3(8'h4C, 16'hE000 + (p - 8192));       // fine
-            p = 8192 + 16'h0100;                     // IRQ a $E100
+            p = 8192 + 16'h0300;                     // IRQ a $E300
             op2(8'hE6, 8'h02); op3(8'hAD, 16'hDC0D); code(8'h40);
-            p = 8192 + 16'h0200;                     // NMI a $E200
+            p = 8192 + 16'h0400;                     // NMI a $E400
             op2(8'hE6, 8'h06); op3(8'h2C, 16'hDD0D); code(8'h40);
-            rom[8192 + 16'h1FFA] = 8'h00; rom[8192 + 16'h1FFB] = 8'hE2;
+            rom[8192 + 16'h1FFA] = 8'h00; rom[8192 + 16'h1FFB] = 8'hE4;
             rom[8192 + 16'h1FFC] = 8'h00; rom[8192 + 16'h1FFD] = 8'hE0;
-            rom[8192 + 16'h1FFE] = 8'h00; rom[8192 + 16'h1FFF] = 8'hE1;
+            rom[8192 + 16'h1FFE] = 8'h00; rom[8192 + 16'h1FFF] = 8'hE3;
         end
     endtask
 
@@ -441,6 +466,10 @@ C64_CORE #(.CPU_DIV(FAST ? 8 : 24), .LINE_CLKS(FAST ? 0 : 1536),
                 $fatal(1, "ERRORE: seriale CIA %h", memory.mem[16'h0404]);
             if (memory.mem[16'h0406] !== 16'h0001)
                 $fatal(1, "ERRORE: NMI del CIA2 %h", memory.mem[16'h0406]);
+            if (memory.mem[16'h0407] !== 16'h0092)
+                $fatal(1, "ERRORE: orologio TOD %h", memory.mem[16'h0407]);
+            if (memory.mem[16'h0408] !== 16'h00BF)
+                $fatal(1, "ERRORE: timer su PB6 %h", memory.mem[16'h0408]);
             if (vic.rSCREEN[0] !== 8'h5A || vic.rSCREEN[2] !== 8'h0B)
                 $fatal(1, "ERRORE: %h %h", vic.rSCREEN[0], vic.rSCREEN[2]);
             #100_000;
