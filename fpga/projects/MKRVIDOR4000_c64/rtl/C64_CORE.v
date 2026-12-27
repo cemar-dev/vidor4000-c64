@@ -867,10 +867,17 @@ module CIA_TIMERS
             {rTOD_PEND, rTOD_EQ, rTOD_FLAG, rTOD_MASK} <= 4'd0;
             rTOD_CNT  <= 3'd0;
         end
-        else if (iENABLE)
+        else
         begin
-            rTOD_PEND <= iTOD;      // un impulso in arrivo ora resta in attesa
+        // l'impulso a 50 Hz dura un solo clock e di solito cade fra due
+        // cicli della CPU: resta in attesa fino al ciclo successivo
+        if (iTOD)
+            rTOD_PEND <= 1'b1;
+        else if (iENABLE)
+            rTOD_PEND <= 1'b0;
 
+        if (iENABLE)
+        begin
             // la lettura di ICR azzera le richieste; una scadenza
             // nello stesso ciclo vince e resta segnata
             if (wRD && iADDR == 4'hD)
@@ -1084,6 +1091,7 @@ module CIA_TIMERS
                     default: ;
                 endcase
             end
+        end
         end
     end
 
