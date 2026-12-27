@@ -8,7 +8,8 @@
  * InfoFrame o vuoto). Il video esce in ritardo di 10 pixel, per avere il
  * tempo di annunciarlo con preambolo e banda di guardia.
  *
- * Per ora l'audio e' un tono di prova: un bip di 1 kHz ogni 2 secondi.
+ * I campioni arrivano dal SID, che lavora su un altro clock: a ogni
+ * cambio di iAUDIO_TOGGLE il valore e' stabile e si puo' copiare.
  */
 module HDMI_TX
 (
@@ -21,6 +22,8 @@ module HDMI_TX
     input        iHSYNC,
     input        iVSYNC,
     input        iDE,
+    input [15:0] iAUDIO,          // campione con segno
+    input        iAUDIO_TOGGLE,   // cambia a ogni nuovo campione
     output [2:0] oTMDS,
     output       oTMDS_CLK
 );
@@ -107,16 +110,23 @@ module HDMI_TX
     end
 
     // ------------------------------------------------------------
-    // Tono di prova: 48 kHz esatti dal clock a 27 MHz (ogni 562,5
-    // pixel), onda quadra di 1 kHz per un quarto di secondo ogni due
+    // Campioni a 48 kHz esatti dal clock a 27 MHz (uno ogni 562,5
+    // pixel), presi dall'ultimo valore arrivato dal SID
     // ------------------------------------------------------------
     reg  [10:0] rACC;
     wire        wTICK = rACC >= 11'd1123;
-    reg  [5:0]  rPHASE;
-    reg  [16:0] rTIME;
+    reg  [2:0]  rTGL;
+    reg  [15:0] rAUDIO;
 
-    wire [15:0] wTONE = (rTIME >= 17'd12000) ? 16'h0000 :
-                        (rPHASE < 6'd24)     ? 16'h0800 : 16'hF800;
+    always @(posedge iCLK_PIXEL)
+    begin
+        rTGL <= {rTGL[1:0], iAUDIO_TOGGLE};
+
+        if (iRESET)
+            rAUDIO <= 16'd0;
+        else if (rTGL[2] != rTGL[1])
+            rAUDIO <= iAUDIO;
+    end
 
     reg  [2:0]  rN;                 // campioni in attesa di partire
     reg  [15:0] rS0, rS1, rS2, rS3;
@@ -127,8 +137,6 @@ module HDMI_TX
         if (iRESET)
         begin
             rACC   <= 11'd0;
-            rPHASE <= 6'd0;
-            rTIME  <= 17'd0;
             rN     <= 3'd0;
             {rS0, rS1, rS2, rS3} <= 64'd0;
         end
@@ -136,28 +144,22 @@ module HDMI_TX
         begin
             rACC <= wTICK ? rACC - 11'd1123 : rACC + 11'd2;
 
-            if (wTICK)
-            begin
-                rPHASE <= (rPHASE == 6'd47) ? 6'd0 : rPHASE + 1'b1;
-                rTIME  <= (rTIME == 17'd95999) ? 17'd0 : rTIME + 1'b1;
-            end
-
             if (wLOAD0)             // i campioni partono ora
             begin
                 rN <= wTICK ? 3'd1 : 3'd0;
 
                 if (wTICK)
-                    rS0 <= wTONE;
+                    rS0 <= rAUDIO;
             end
             else if (wTICK && rN != 3'd4)
             begin
                 rN <= rN + 1'b1;
 
                 case (rN)
-                    3'd0:    rS0 <= wTONE;
-                    3'd1:    rS1 <= wTONE;
-                    3'd2:    rS2 <= wTONE;
-                    default: rS3 <= wTONE;
+                    3'd0:    rS0 <= rAUDIO;
+                    3'd1:    rS1 <= rAUDIO;
+                    3'd2:    rS2 <= rAUDIO;
+                    default: rS3 <= rAUDIO;
                 endcase
             end
         end

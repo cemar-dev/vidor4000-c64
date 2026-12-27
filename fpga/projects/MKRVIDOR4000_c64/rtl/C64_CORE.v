@@ -89,7 +89,11 @@ module C64_CORE
     output reg [15:0] oM_ADDR,
     output reg [7:0]  oM_DATA,
     input             iM_ACK,
-    input      [7:0]  iM_DATA
+    input      [7:0]  iM_DATA,
+
+    // suono del SID
+    output     [15:0] oAUDIO,
+    output            oAUDIO_TOGGLE
 );
 
     // ------------------------------------------------------------
@@ -422,6 +426,21 @@ module C64_CORE
 
     wire wRUN   = rENABLE && !wCPU_RESET;
     wire wWRITE = wRUN && wWE;
+
+    wire [7:0] wSID_Q;
+
+    SID sid_inst
+    (
+        .iCLK    (iCLK),
+        .iRESET  (iRESET | wCPU_RESET),
+        .iENABLE (rENABLE),
+        .iWR     (wWRITE && wSEL_SID),
+        .iADDR   (wADDR[4:0]),
+        .iDATA   (wDOUT),
+        .oDATA   (wSID_Q),
+        .oAUDIO  (oAUDIO),
+        .oTOGGLE (oAUDIO_TOGGLE)
+    );
 
     wire wDMA_VIC = oDMA_SCREEN || oDMA_COLOR;
 
@@ -795,7 +814,7 @@ module C64_CORE
         wSEL_BAS  ? rBAS_Q :
         wSEL_CHR  ? rCHR_Q :
         wSEL_VIC  ? wVIC_Q :
-        wSEL_SID  ? 8'h00 :
+        wSEL_SID  ? wSID_Q :
         wSEL_COL  ? {4'hF, rCOL_Q} :
         wSEL_CIA1 ? wCIA1_Q :
         wSEL_CIA2 ? wCIA2_Q : 8'hFF;
@@ -1164,6 +1183,288 @@ module CIA_TIMERS
                 endcase
             end
         end
+        end
+    end
+
+endmodule
+
+/*
+ * SID 6581: tre voci (triangolo, dente di sega, impulso, rumore) con
+ * sincronismo, modulazione ad anello e inviluppo ADSR; volume generale.
+ * Il filtro non c'e' ancora. Lavora al ritmo di clock del C64.
+ *
+ * Il volume ($D418) somma anche una piccola tensione fissa, come nel
+ * 6581: e' quella che rende udibili i campioni suonati cambiandolo.
+ */
+module SID
+(
+    input               iCLK,
+    input               iRESET,
+    input               iENABLE,   // un impulso per ciclo di clock del C64
+    input               iWR,       // scrittura della CPU (dura un clock)
+    input        [4:0]  iADDR,
+    input        [7:0]  iDATA,
+    output       [7:0]  oDATA,
+    output reg   [15:0] oAUDIO,    // campione con segno, leggermente filtrato
+    output reg          oTOGGLE    // cambia a ogni nuovo campione
+);
+    wire [2:0]  wMSB;               // bit alto degli oscillatori
+    wire [2:0]  wRISE;              // ... che sta per passare da 0 a 1
+    wire [11:0] wWAVE0, wWAVE1, wWAVE2;
+    wire [7:0]  wENV0, wENV1, wENV2;
+
+    // ogni voce e' sincronizzata e modulata da quella precedente
+    SID_VOICE voice1 (.iCLK(iCLK), .iRESET(iRESET), .iENABLE(iENABLE),
+        .iWR(iWR && iADDR < 5'd7), .iREG(iADDR[2:0]), .iDATA(iDATA),
+        .iSRC_MSB(wMSB[2]), .iSRC_RISE(wRISE[2]),
+        .oMSB(wMSB[0]), .oRISE(wRISE[0]), .oWAVE(wWAVE0), .oENV(wENV0));
+
+    wire [4:0] wREG2 = iADDR - 5'd7;
+    wire [4:0] wREG3 = iADDR - 5'd14;
+
+    SID_VOICE voice2 (.iCLK(iCLK), .iRESET(iRESET), .iENABLE(iENABLE),
+        .iWR(iWR && iADDR >= 5'd7 && iADDR < 5'd14), .iREG(wREG2[2:0]),
+        .iDATA(iDATA), .iSRC_MSB(wMSB[0]), .iSRC_RISE(wRISE[0]),
+        .oMSB(wMSB[1]), .oRISE(wRISE[1]), .oWAVE(wWAVE1), .oENV(wENV1));
+
+    SID_VOICE voice3 (.iCLK(iCLK), .iRESET(iRESET), .iENABLE(iENABLE),
+        .iWR(iWR && iADDR >= 5'd14 && iADDR < 5'd21), .iREG(wREG3[2:0]),
+        .iDATA(iDATA), .iSRC_MSB(wMSB[1]), .iSRC_RISE(wRISE[1]),
+        .oMSB(wMSB[2]), .oRISE(wRISE[2]), .oWAVE(wWAVE2), .oENV(wENV2));
+
+    reg [3:0] rVOL;
+    reg       rOFF3;                // $D418 bit 7: voce 3 muta
+
+    always @(posedge iCLK)
+    begin
+        if (iRESET)
+        begin
+            rVOL  <= 4'd0;
+            rOFF3 <= 1'b0;
+        end
+        else if (iWR && iADDR == 5'h18)
+        begin
+            rVOL  <= iDATA[3:0];
+            rOFF3 <= iDATA[7];
+        end
+    end
+
+    // $D41B e $D41C: oscillatore e inviluppo della voce 3
+    assign oDATA = (iADDR == 5'h1B) ? wWAVE2[11:4] :
+                   (iADDR == 5'h1C) ? wENV2 : 8'h00;
+
+    // forma d'onda con segno per il suo inviluppo, poi somma e volume
+    reg signed [20:0] rV0 = 0, rV1 = 0, rV2 = 0;
+    reg signed [22:0] rSUM = 0;
+    reg signed [27:0] rOUT = 0;
+    reg signed [19:0] rLOW;         // passa-basso, 4 bit di frazione
+
+    wire signed [15:0] wNOW  = rOUT >>> 10;
+    wire signed [20:0] wDIFF = $signed({wNOW[15], wNOW, 4'd0}) - rLOW;
+
+    always @(posedge iCLK)
+    begin
+        rV0  <= $signed({~wWAVE0[11], wWAVE0[10:0]}) * $signed({1'b0, wENV0});
+        rV1  <= $signed({~wWAVE1[11], wWAVE1[10:0]}) * $signed({1'b0, wENV1});
+        rV2  <= $signed({~wWAVE2[11], wWAVE2[10:0]}) * $signed({1'b0, wENV2});
+        rSUM <= rV0 + rV1 + (rOFF3 ? 21'sd0 : rV2) + 23'sd262144;
+        rOUT <= iRESET ? 28'sd0 : rSUM * $signed({1'b0, rVOL});
+
+        if (iRESET)
+        begin
+            rLOW    <= 20'sd0;
+            oAUDIO  <= 16'd0;
+            oTOGGLE <= 1'b0;
+        end
+        else if (iENABLE)
+        begin
+            rLOW    <= rLOW + (wDIFF >>> 4);
+            oAUDIO  <= rLOW[19:4];
+            oTOGGLE <= ~oTOGGLE;
+        end
+    end
+
+endmodule
+
+/*
+ * Una voce del SID: oscillatore a 24 bit, forme d'onda e inviluppo
+ */
+module SID_VOICE
+(
+    input             iCLK,
+    input             iRESET,
+    input             iENABLE,
+    input             iWR,
+    input      [2:0]  iREG,
+    input      [7:0]  iDATA,
+    input             iSRC_MSB,
+    input             iSRC_RISE,
+    output            oMSB,
+    output            oRISE,
+    output reg [11:0] oWAVE,
+    output reg [7:0]  oENV
+);
+    reg [15:0] rFREQ;
+    reg [11:0] rPW;
+    reg [7:0]  rCTRL;               // rumore impulso sega tri test anello sync gate
+    reg [3:0]  rATT, rDEC, rSUS, rREL;
+
+    always @(posedge iCLK)
+    begin
+        if (iRESET)
+        begin
+            rFREQ <= 16'd0;
+            rPW   <= 12'd0;
+            rCTRL <= 8'd0;
+            {rATT, rDEC, rSUS, rREL} <= 16'd0;
+        end
+        else if (iWR)
+        begin
+            case (iREG)
+                3'd0: rFREQ[7:0]   <= iDATA;
+                3'd1: rFREQ[15:8]  <= iDATA;
+                3'd2: rPW[7:0]     <= iDATA;
+                3'd3: rPW[11:8]    <= iDATA[3:0];
+                3'd4: rCTRL        <= iDATA;
+                3'd5: {rATT, rDEC} <= iDATA;
+                3'd6: {rSUS, rREL} <= iDATA;
+                default: ;
+            endcase
+        end
+    end
+
+    // ------------------------------------------------------------
+    // Oscillatore e rumore
+    // ------------------------------------------------------------
+    reg [23:0] rACC;
+    reg [22:0] rLFSR;
+
+    wire [23:0] wNEXT = rACC + {8'd0, rFREQ};
+
+    assign oMSB  = rACC[23];
+    assign oRISE = !rCTRL[3] && !rACC[23] && wNEXT[23];
+
+    always @(posedge iCLK)
+    begin
+        if (iRESET)
+        begin
+            rACC  <= 24'd0;
+            rLFSR <= 23'h7FFFF8;
+        end
+        else if (iENABLE)
+        begin
+            if (rCTRL[3])                       // test
+            begin
+                rACC  <= 24'd0;
+                rLFSR <= 23'h7FFFF8;
+            end
+            else
+            begin
+                rACC <= (rCTRL[1] && iSRC_RISE) ? 24'd0 : wNEXT;
+
+                if (!rACC[19] && wNEXT[19])
+                    rLFSR <= {rLFSR[21:0], rLFSR[22] ^ rLFSR[17]};
+            end
+        end
+    end
+
+    // piu' forme insieme: qui approssimate con un AND
+    wire        wFOLD  = rACC[23] ^ (rCTRL[2] & iSRC_MSB);
+    wire [11:0] wTRI   = {rACC[22:12] ^ {11{wFOLD}}, 1'b0};
+    wire [11:0] wSAW   = rACC[23:12];
+    wire [11:0] wPULSE = (rCTRL[3] || rACC[23:12] >= rPW) ? 12'hFFF : 12'h000;
+    wire [11:0] wNOISE = {rLFSR[20], rLFSR[18], rLFSR[14], rLFSR[11],
+                          rLFSR[9], rLFSR[5], rLFSR[2], rLFSR[0], 4'h0};
+
+    always @(posedge iCLK)
+    begin
+        if (rCTRL[7:4] == 4'd0)
+            oWAVE <= 12'h800;                   // nessuna: silenzio
+        else
+            oWAVE <= (rCTRL[4] ? wTRI   : 12'hFFF) &
+                     (rCTRL[5] ? wSAW   : 12'hFFF) &
+                     (rCTRL[6] ? wPULSE : 12'hFFF) &
+                     (rCTRL[7] ? wNOISE : 12'hFFF);
+    end
+
+    // ------------------------------------------------------------
+    // Inviluppo ADSR, con i tempi del chip vero
+    // ------------------------------------------------------------
+    localparam ATTACK = 2'd0, DECAY = 2'd1, RELEASE = 2'd2;
+
+    reg [1:0]  rSTATE;
+    reg        rGATE;
+    reg [14:0] rRATE;
+    reg [4:0]  rEXP;
+
+    function [14:0] period(input [3:0] v);      // cicli per passo, meno 1
+        case (v)
+            4'd0:  period = 15'd8;     4'd1:  period = 15'd31;
+            4'd2:  period = 15'd62;    4'd3:  period = 15'd94;
+            4'd4:  period = 15'd148;   4'd5:  period = 15'd219;
+            4'd6:  period = 15'd266;   4'd7:  period = 15'd312;
+            4'd8:  period = 15'd391;   4'd9:  period = 15'd976;
+            4'd10: period = 15'd1953;  4'd11: period = 15'd3125;
+            4'd12: period = 15'd3906;  4'd13: period = 15'd11719;
+            4'd14: period = 15'd19531; default: period = 15'd31250;
+        endcase
+    endfunction
+
+    // discesa esponenziale: piu' basso il livello, piu' lenti i passi
+    wire [4:0] wEXP_MAX = (oENV > 8'd93) ? 5'd0  : (oENV > 8'd54) ? 5'd1 :
+                          (oENV > 8'd26) ? 5'd3  : (oENV > 8'd14) ? 5'd7 :
+                          (oENV > 8'd6)  ? 5'd15 : 5'd29;
+
+    wire [3:0] wSEL  = (rSTATE == ATTACK) ? rATT :
+                       (rSTATE == DECAY)  ? rDEC : rREL;
+    // confronto di uguaglianza, come nell'originale
+    wire       wSTEP = (rRATE == period(wSEL));
+
+    always @(posedge iCLK)
+    begin
+        if (iRESET)
+        begin
+            rSTATE <= RELEASE;
+            rGATE  <= 1'b0;
+            rRATE  <= 15'd0;
+            rEXP   <= 5'd0;
+            oENV   <= 8'd0;
+        end
+        else if (iENABLE)
+        begin
+            rRATE <= wSTEP ? 15'd0 : rRATE + 1'b1;
+
+            if (wSTEP)
+            begin
+                if (rSTATE == ATTACK)
+                begin
+                    rEXP <= 5'd0;
+                    oENV <= oENV + 1'b1;
+
+                    if (oENV >= 8'hFE)
+                    begin
+                        oENV   <= 8'hFF;
+                        rSTATE <= DECAY;
+                    end
+                end
+                else if (rEXP >= wEXP_MAX)
+                begin
+                    rEXP <= 5'd0;
+
+                    if (oENV != 8'd0 &&
+                        (rSTATE == RELEASE || oENV > {rSUS, rSUS}))
+                        oENV <= oENV - 1'b1;
+                end
+                else
+                    rEXP <= rEXP + 1'b1;
+            end
+
+            rGATE <= rCTRL[0];
+
+            if (rCTRL[0] && !rGATE)
+                rSTATE <= ATTACK;
+            else if (!rCTRL[0] && rGATE)
+                rSTATE <= RELEASE;
         end
     end
 

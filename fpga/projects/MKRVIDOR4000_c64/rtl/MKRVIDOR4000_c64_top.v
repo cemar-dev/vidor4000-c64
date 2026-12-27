@@ -269,6 +269,10 @@ wire [7:0] wWR_DATA;
 wire [3:0] wBORDER, wBACK;
 wire       wCHARSET;
 
+// suono del SID, verso l'HDMI
+wire [15:0] wAUDIO;
+wire        wAUDIO_TOGGLE;
+
 C64_CORE CORE_inst
 (
     .iCLK       (wCLK24),
@@ -320,7 +324,9 @@ C64_CORE CORE_inst
     .oM_ADDR    (wM_ADDR),
     .oM_DATA    (wM_WDATA),
     .iM_ACK     (wM_ACK),
-    .iM_DATA    (wM_RDATA)
+    .iM_DATA    (wM_RDATA),
+    .oAUDIO     (wAUDIO),
+    .oAUDIO_TOGGLE (wAUDIO_TOGGLE)
 );
 
 // ============================================================
@@ -516,6 +522,8 @@ HDMI_TX HDMI_TX_inst
     .iHSYNC     (wHSYNC),
     .iVSYNC     (wVSYNC),
     .iDE        (wDE),
+    .iAUDIO     (wAUDIO),
+    .iAUDIO_TOGGLE (wAUDIO_TOGGLE),
     .oTMDS      (oHDMI_TX),
     .oTMDS_CLK  (oHDMI_CLK)
 );
