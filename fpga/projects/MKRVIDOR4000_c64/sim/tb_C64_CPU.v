@@ -37,7 +37,7 @@ module tb_C64_CPU;
     wire [15:0] v_addr, lb_data;
     wire [7:0]  v_data, line, d011, d016, d018;
     wire [6:0]  lb_addr;
-    wire [14:0] mode0, mode1;
+    wire [19:0] mode0, mode1;
     wire [1:0]  bank;
     wire [3:0]  back1, back2, back3;
 
