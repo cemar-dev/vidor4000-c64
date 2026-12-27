@@ -128,7 +128,7 @@ module tb_C64_CPU;
 
 C64_CORE #(.CPU_DIV(FAST ? 8 : 24), .LINE_CLKS(FAST ? 0 : 1536),
                .FRAME_TIMEOUT(FAST ? 0 : 600000),
-               .TOD_DIV(FAST ? 480000 : 240)) dut (
+               .TOD_DIV(FAST ? 480000 : 250)) dut (
         .iCLK(clk), .iRESET(reset | ~init_done | ~loaded | c64_reset),
         .iKEYS(keys), .iRESTORE(restore), .iPAUSE(pause),
         .iJOY1(joy1), .iJOY2(joy2), .iFRAME(frame),
@@ -146,6 +146,40 @@ C64_CORE #(.CPU_DIV(FAST ? 8 : 24), .LINE_CLKS(FAST ? 0 : 1536),
         .oWR_DATA(wr_data), .oBORDER(border), .oBACK(back), .oCHARSET(charset),
         .oM_TOGGLE(m_toggle), .oM_WRITE(m_write), .oM_ADDR(m_addr),
         .oM_DATA(m_wdata), .iM_ACK(m_ack), .iM_DATA(m_rdata));
+
+    // CIA da solo: gli impulsi a 50 Hz arrivano tra un ciclo e l'altro
+    // della CPU, come sulla scheda; nessuno deve andare perso
+    reg       c_rst = 1, c_en = 0, c_we = 0, c_tod = 0;
+    reg [3:0] c_addr = 4'h8;
+    reg [7:0] c_data = 0;
+    wire [7:0] c_q;
+
+    CIA_TIMERS cia_prova (.iCLK(clk), .iRESET(c_rst), .iENABLE(c_en),
+        .iSEL(1'b1), .iWE(c_we), .iADDR(c_addr), .iDATA(c_data), .oDATA(c_q),
+        .oIRQ(), .iTOD(c_tod), .oPB_ON(), .oPB());
+
+    initial begin : prova_tod
+        integer i;
+        repeat (4) @(negedge clk);
+        c_rst = 0;
+        c_we = 1; c_en = 1;                  // decimi = 0: l'orologio parte
+        @(negedge clk);
+        c_en = 0; c_we = 0;
+
+        for (i = 0; i < 60; i = i + 1) begin // 60 impulsi = 10 decimi = 1 s
+            c_tod = 1; @(negedge clk);
+            c_tod = 0; repeat (5) @(negedge clk);
+            c_en = 1;  @(negedge clk);
+            c_en = 0;  repeat (5) @(negedge clk);
+        end
+
+        c_en = 1; @(negedge clk); c_en = 0;
+        c_addr = 4'h9;
+        #1;
+        if (c_q !== 8'h01)
+            $fatal(1, "ERRORE: impulsi TOD persi, secondi = %h", c_q);
+        $display("CIA: orologio TOD a posto");
+    end
 
     reg [7:0] rom [0:20479];
     reg [8*256-1:0] file;
