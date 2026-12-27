@@ -310,13 +310,81 @@ module C64_CORE
             rHOLD <= rHOLD + 1'b1;
     end
 
+    // ------------------------------------------------------------
+    // Cicli rubati dal VIC-II (linea BA): il processore si ferma al
+    // primo ciclo di lettura, le scritture passano. rENABLE resta il
+    // ciclo di clock del C64 (raster e timer non si fermano mai)
+    // ------------------------------------------------------------
+    reg       rDEN_OK;              // schermo acceso alla riga 48
+    reg [5:0] rSDMA [0:7];          // righe di sprite ancora da leggere
+    integer   p, q;
+
+    // riga "cattiva": il VIC rilegge 40 caratteri, cicli 12 - 54
+    wire wBADLINE = rDEN_OK && rRASTER >= 9'd48 && rRASTER <= 9'd247 &&
+                    rRASTER[2:0] == oD011[2:0];
+    wire wBA_CHAR = wBADLINE && rCYCLE >= 6'd11 && rCYCLE <= 6'd53;
+
+    // ogni sprite visibile toglie 2 cicli a riga, piu' 3 di preavviso:
+    // lo sprite 0 ai cicli 55-59, ognuno 2 cicli dopo il precedente
+    // (dallo sprite 3 in poi si va sulla riga seguente)
+    reg wBA_SPR;
+    reg [6:0] wFROM;
+
+    always @*
+    begin
+        wBA_SPR = 1'b0;
+
+        for (p = 0; p < 8; p = p + 1)
+        begin
+            // cicli passati dall'inizio della finestra dello sprite p
+            wFROM = {1'b0, rCYCLE} + 7'd63 - 7'd54 - (p << 1);
+
+            if (wFROM >= 7'd63)
+                wFROM = wFROM - 7'd63;
+
+            if (rSDMA[p] != 6'd0 && wFROM < 7'd5)
+                wBA_SPR = 1'b1;
+        end
+    end
+
+    wire wSTALL  = (wBA_CHAR || wBA_SPR) && !wWE;
+    wire wCPU_EN = rENABLE && !wSTALL;
+
+    always @(posedge iCLK)
+    begin
+        if (iRESET)
+        begin
+            rDEN_OK <= 1'b0;
+
+            for (q = 0; q < 8; q = q + 1)
+                rSDMA[q] <= 6'd0;
+        end
+        else if (rENABLE)
+        begin
+            if (rRASTER == 9'd0)
+                rDEN_OK <= 1'b0;
+            else if (rRASTER == 9'd48 && oD011[4])
+                rDEN_OK <= 1'b1;
+
+            // una volta a riga, prima della finestra dello sprite 0
+            if (rCYCLE == 6'd53)
+                for (q = 0; q < 8; q = q + 1)
+                begin
+                    if (rSDMA[q] != 6'd0)
+                        rSDMA[q] <= rSDMA[q] - 1'b1;
+                    else if (oSPR_EN[q] && oSPR_Y[8*q +: 8] == rRASTER[7:0])
+                        rSDMA[q] <= oSPR_YEXP[q] ? 6'd42 : 6'd21;
+                end
+        end
+    end
+
     wire wIRQ;
     wire wIRQ1, wIRQ2;              // richieste dei due CIA
 
     CPU_6510 cpu_inst
     (
         .iCLK    (iCLK),
-        .iENABLE (rENABLE),
+        .iENABLE (wCPU_EN),
         .iRESET  (iRESET | wCPU_RESET),
         .iIRQ_n  (~wIRQ),
         .iNMI_n  (~(iRESTORE || wIRQ2)),
@@ -519,8 +587,8 @@ module C64_CORE
     reg       rSSFLAG, rSBFLAG, rSSMASK, rSBMASK;
 
     wire wCOLL  = rCOLL[2] != rCOLL[1];
-    wire wRD_SS = rENABLE && !wWE && wSEL_VIC && wADDR[5:0] == 6'h1E;
-    wire wRD_SB = rENABLE && !wWE && wSEL_VIC && wADDR[5:0] == 6'h1F;
+    wire wRD_SS = wCPU_EN && !wWE && wSEL_VIC && wADDR[5:0] == 6'h1E;
+    wire wRD_SB = wCPU_EN && !wWE && wSEL_VIC && wADDR[5:0] == 6'h1F;
 
     always @(posedge iCLK)
     begin
@@ -588,6 +656,7 @@ module C64_CORE
         .iCLK    (iCLK),
         .iRESET  (iRESET),
         .iENABLE (rENABLE),
+        .iCPU    (wCPU_EN),
         .iSEL    (wSEL_CIA1),
         .iWE     (wWE),
         .iADDR   (wADDR[3:0]),
@@ -604,6 +673,7 @@ module C64_CORE
         .iCLK    (iCLK),
         .iRESET  (iRESET),
         .iENABLE (rENABLE),
+        .iCPU    (wCPU_EN),
         .iSEL    (wSEL_CIA2),
         .iWE     (wWE),
         .iADDR   (wADDR[3:0]),
@@ -750,7 +820,8 @@ module CIA_TIMERS
 (
     input            iCLK,
     input            iRESET,
-    input            iENABLE,      // un impulso per ciclo della CPU
+    input            iENABLE,      // un impulso per ciclo di clock del C64
+    input            iCPU,         // ... in cui anche la CPU va avanti
     input            iSEL,         // la CPU sta indirizzando questo CIA
     input            iWE,
     input      [3:0] iADDR,
@@ -805,7 +876,8 @@ module CIA_TIMERS
     assign oPB    = {rB_TOG ? rB_FF : rB_PULSE, rA_TOG ? rA_FF : rA_PULSE};
 
     wire wWR = iENABLE && iSEL && iWE;
-    wire wRD = iENABLE && iSEL && !iWE;
+    // una lettura conta una volta sola, anche se il VIC ferma la CPU
+    wire wRD = iCPU && iSEL && !iWE;
 
     // con CRA bit 5 il timer A conta il piedino CNT, che non si muove
     wire wA_STEP  = rA_START && !rA_CNT;
