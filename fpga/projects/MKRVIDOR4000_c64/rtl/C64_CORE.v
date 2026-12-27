@@ -20,7 +20,8 @@ module C64_CORE
 #(
     parameter CPU_DIV = 24,         // 24 MHz / 24 = 1 MHz
     parameter LINE_CLKS = 1536,     // riga raster = 64 us, due righe video
-    parameter FRAME_TIMEOUT = 600000 // senza video si va avanti lo stesso
+    parameter FRAME_TIMEOUT = 600000, // senza video si va avanti lo stesso
+    parameter TOD_DIV = 480000      // 24 MHz / 480000 = 50 Hz, come la rete
 )
 (
     input             iCLK,
@@ -570,6 +571,17 @@ module C64_CORE
     reg [7:0]  rPRA2, rDDRA2, rPRB2, rDDRB2;
 
     wire [7:0] wT1_Q, wT2_Q;
+    wire [1:0] wPB1_ON, wPB1_T, wPB2_ON, wPB2_T;  // timer sui PB6 e PB7
+
+    // impulsi a 50 Hz per gli orologi TOD (sul C64 vengono dalla rete)
+    reg [18:0] rTOD_DIV = 19'd0;
+    reg        rTOD_TICK = 1'b0;
+
+    always @(posedge iCLK)
+    begin
+        rTOD_TICK <= (rTOD_DIV == TOD_DIV - 1);
+        rTOD_DIV  <= (rTOD_DIV == TOD_DIV - 1) ? 19'd0 : rTOD_DIV + 1'b1;
+    end
 
     CIA_TIMERS cia1_timers
     (
@@ -581,7 +593,10 @@ module C64_CORE
         .iADDR   (wADDR[3:0]),
         .iDATA   (wDOUT),
         .oDATA   (wT1_Q),
-        .oIRQ    (wIRQ1)
+        .oIRQ    (wIRQ1),
+        .iTOD    (rTOD_TICK),
+        .oPB_ON  (wPB1_ON),
+        .oPB     (wPB1_T)
     );
 
     CIA_TIMERS cia2_timers
@@ -594,7 +609,10 @@ module C64_CORE
         .iADDR   (wADDR[3:0]),
         .iDATA   (wDOUT),
         .oDATA   (wT2_Q),
-        .oIRQ    (wIRQ2)
+        .oIRQ    (wIRQ2),
+        .iTOD    (rTOD_TICK),
+        .oPB_ON  (wPB2_ON),
+        .oPB     (wPB2_T)
     );
 
     wire wCIA_WR = rENABLE && wWE && wSEL_CIA1;
@@ -642,7 +660,12 @@ module C64_CORE
     // matrice della tastiera: un tasto premuto unisce una linea di PA
     // e una di PB; le linee sono attive basse
     wire [7:0] wPA_OUT = rPRA1 | ~rDDRA1;
-    wire [7:0] wPB_OUT = rPRB1 | ~rDDRB1;
+    // un timer collegato a PB6/PB7 comanda il piedino al posto della porta
+    wire [7:0] wPB_PORT = rPRB1 | ~rDDRB1;
+    wire [7:0] wPB_OUT  = {(wPB_PORT[7:6] & ~wPB1_ON) | (wPB1_T & wPB1_ON),
+                           wPB_PORT[5:0]};
+    wire [7:0] wPB2_PORT = rPRB2 | ~rDDRB2;
+    wire [7:0] wPA2_OUT  = rPRA2 | ~rDDRA2;
     reg  [7:0] wPA_IN, wPB_IN;
     integer    k;
 
@@ -685,8 +708,11 @@ module C64_CORE
         endcase
 
         case (wADDR[3:0])
-            4'h0:    wCIA2_Q = {2'b11, rPRA2[5:0] | ~rDDRA2[5:0]};
-            4'h1:    wCIA2_Q = rPRB2 | ~rDDRB2;
+            // bit 6-7: linee CLOCK e DATA del bus seriale; senza unita'
+            // collegate sono basse solo se le tira il C64 (bit 4-5)
+            4'h0:    wCIA2_Q = {~wPA2_OUT[5:4], wPA2_OUT[5:0]};
+            4'h1:    wCIA2_Q = {(wPB2_PORT[7:6] & ~wPB2_ON) |
+                                (wPB2_T & wPB2_ON), wPB2_PORT[5:0]};
             4'h2:    wCIA2_Q = rDDRA2;
             4'h3:    wCIA2_Q = rDDRB2;
             default: wCIA2_Q = wT2_Q;
@@ -707,13 +733,18 @@ module C64_CORE
 endmodule
 
 /*
- * Parte comune dei due CIA 6526: timer A e B, porta seriale in uscita
- * e registro degli interrupt (registri 4-7 e C-F).
+ * Parte comune dei due CIA 6526: timer A e B, orologio TOD con sveglia,
+ * porta seriale in uscita e registro degli interrupt (registri 4-F).
  *
  * Il timer B puo' contare i cicli o le scadenze del timer A.
  * La seriale serve ad alcuni giochi (Arkanoid) come temporizzatore:
  * con CRA bit 6 il byte scritto in SDR esce in 16 scadenze del timer A
  * e poi si alza il bit 3 di ICR.
+ * TOD: ore, minuti, secondi e decimi in BCD. Scrivere le ore lo ferma,
+ * scrivere i decimi lo riavvia; leggere le ore congela la lettura fino
+ * a quella dei decimi. CRB bit 7 = si scrive la sveglia (bit 2 di ICR).
+ *
+ * Al bus seriale, al piedino CNT e al FLAG non e' collegato nulla.
  */
 module CIA_TIMERS
 (
@@ -725,7 +756,10 @@ module CIA_TIMERS
     input      [3:0] iADDR,
     input      [7:0] iDATA,
     output reg [7:0] oDATA,
-    output           oIRQ
+    output           oIRQ,
+    input            iTOD,         // un impulso a 50 Hz
+    output     [1:0] oPB_ON,       // timer B e A collegati a PB7 e PB6
+    output     [1:0] oPB           // e il loro livello
 );
     reg [15:0] rTA, rTA_LATCH, rTB, rTB_LATCH;
     reg        rA_START, rA_ONE, rB_START, rB_ONE;
@@ -736,17 +770,53 @@ module CIA_TIMERS
     reg        rA_FLAG, rB_FLAG, rSP_FLAG;
     reg        rA_MASK, rB_MASK, rSP_MASK;
 
+    reg        rA_PBON, rA_TOG, rA_CNT, rB_PBON, rB_TOG;
+    reg        rA_FF, rB_FF, rA_PULSE, rB_PULSE;
+
+    // orologio, sveglia e copia congelata: {ore, minuti, secondi, decimi}
+    // ore = {pomeriggio, 5 bit BCD}
+    reg [5:0]  rTOD_H, rAL_H, rLT_H;
+    reg [6:0]  rTOD_M, rTOD_S, rAL_M, rAL_S, rLT_M, rLT_S;
+    reg [3:0]  rTOD_T, rAL_T, rLT_T;
+    reg        rTOD_STOP, rTOD_LATCHED, rTOD_50, rTOD_ALSEL;
+    reg        rTOD_PEND, rTOD_EQ, rTOD_FLAG, rTOD_MASK;
+    reg [2:0]  rTOD_CNT;
+
+    function [6:0] bcd60(input [6:0] v);   // 00 - 59
+        bcd60 = (v[3:0] != 4'd9) ? {v[6:4], v[3:0] + 4'd1} :
+                (v[6:4] == 3'd5) ? 7'h00 : {v[6:4] + 3'd1, 4'd0};
+    endfunction
+
+    function [5:0] ora_dopo(input [5:0] v);  // 1 - 12, PM cambia a 12
+        case (v[4:0])
+            5'h11:   ora_dopo = {~v[5], 5'h12};
+            5'h12:   ora_dopo = {v[5], 5'h01};
+            5'h09:   ora_dopo = {v[5], 5'h10};
+            default: ora_dopo = {v[5], v[4:0] + 5'd1};
+        endcase
+    endfunction
+
+    wire [23:0] wTOD_NOW = {rTOD_H, rTOD_M, rTOD_S, rTOD_T};
+    wire        wTOD_EQ  = wTOD_NOW == {rAL_H, rAL_M, rAL_S, rAL_T};
+    wire [23:0] wTOD_RD  = rTOD_LATCHED ? {rLT_H, rLT_M, rLT_S, rLT_T}
+                                        : wTOD_NOW;
+
+    assign oPB_ON = {rB_PBON, rA_PBON};
+    assign oPB    = {rB_TOG ? rB_FF : rB_PULSE, rA_TOG ? rA_FF : rA_PULSE};
+
     wire wWR = iENABLE && iSEL && iWE;
     wire wRD = iENABLE && iSEL && !iWE;
 
-    wire wA_UNDER = rA_START && rTA == 16'd0;
+    // con CRA bit 5 il timer A conta il piedino CNT, che non si muove
+    wire wA_STEP  = rA_START && !rA_CNT;
+    wire wA_UNDER = wA_STEP && rTA == 16'd0;
     // 00 = cicli, 10 o 11 = scadenze del timer A, 01 = piedino CNT
     wire wB_STEP  = rB_START &&
                     (rB_IN == 2'd0 || (rB_IN[1] && wA_UNDER));
     wire wB_UNDER = wB_STEP && rTB == 16'd0;
 
     assign oIRQ = (rA_FLAG && rA_MASK) || (rB_FLAG && rB_MASK) ||
-                  (rSP_FLAG && rSP_MASK);
+                  (rSP_FLAG && rSP_MASK) || (rTOD_FLAG && rTOD_MASK);
 
     always @(*)
     begin
@@ -755,11 +825,17 @@ module CIA_TIMERS
             4'h5:    oDATA = rTA[15:8];
             4'h6:    oDATA = rTB[7:0];
             4'h7:    oDATA = rTB[15:8];
+            4'h8:    oDATA = {4'd0, wTOD_RD[3:0]};
+            4'h9:    oDATA = {1'b0, wTOD_RD[10:4]};
+            4'hA:    oDATA = {1'b0, wTOD_RD[17:11]};
+            4'hB:    oDATA = {wTOD_RD[23], 2'd0, wTOD_RD[22:18]};
             4'hC:    oDATA = rSDR;
-            4'hD:    oDATA = {oIRQ, 3'd0, rSP_FLAG, 1'b0, rB_FLAG,
+            4'hD:    oDATA = {oIRQ, 3'd0, rSP_FLAG, rTOD_FLAG, rB_FLAG,
                               rA_FLAG};
-            4'hE:    oDATA = {1'b0, rSP_OUT, 2'd0, rA_ONE, 2'd0, rA_START};
-            4'hF:    oDATA = {1'b0, rB_IN, 1'b0, rB_ONE, 2'd0, rB_START};
+            4'hE:    oDATA = {rTOD_50, rSP_OUT, rA_CNT, 1'b0, rA_ONE,
+                              rA_TOG, rA_PBON, rA_START};
+            4'hF:    oDATA = {rTOD_ALSEL, rB_IN, 1'b0, rB_ONE,
+                              rB_TOG, rB_PBON, rB_START};
             default: oDATA = 8'h00;
         endcase
     end
@@ -779,15 +855,77 @@ module CIA_TIMERS
             {rSP_OUT, rSP_PEND, rSP_BUSY} <= 3'd0;
             {rA_FLAG, rB_FLAG, rSP_FLAG} <= 3'd0;
             {rA_MASK, rB_MASK, rSP_MASK} <= 3'd0;
+            {rA_PBON, rA_TOG, rA_CNT, rB_PBON, rB_TOG} <= 5'd0;
+            {rA_FF, rB_FF, rA_PULSE, rB_PULSE} <= 4'd0;
+            // l'orologio parte da 1:00:00.0, fermo
+            rTOD_H    <= 6'h01;
+            {rTOD_M, rTOD_S, rTOD_T} <= 18'd0;
+            {rAL_H, rAL_M, rAL_S, rAL_T} <= 24'd0;
+            {rLT_H, rLT_M, rLT_S, rLT_T} <= 24'd0;
+            rTOD_STOP <= 1'b1;
+            {rTOD_LATCHED, rTOD_50, rTOD_ALSEL} <= 3'd0;
+            {rTOD_PEND, rTOD_EQ, rTOD_FLAG, rTOD_MASK} <= 4'd0;
+            rTOD_CNT  <= 3'd0;
         end
         else if (iENABLE)
         begin
+            rTOD_PEND <= iTOD;      // un impulso in arrivo ora resta in attesa
+
             // la lettura di ICR azzera le richieste; una scadenza
             // nello stesso ciclo vince e resta segnata
             if (wRD && iADDR == 4'hD)
-                {rA_FLAG, rB_FLAG, rSP_FLAG} <= 3'd0;
+                {rA_FLAG, rB_FLAG, rSP_FLAG, rTOD_FLAG} <= 4'd0;
 
-            if (rA_START)
+            // orologio: un decimo ogni 5 (CRA bit 7) o 6 impulsi
+            if (rTOD_PEND && !rTOD_STOP)
+            begin
+                if (rTOD_CNT >= (rTOD_50 ? 3'd4 : 3'd5))
+                begin
+                    rTOD_CNT <= 3'd0;
+                    rTOD_T   <= (rTOD_T == 4'd9) ? 4'd0 : rTOD_T + 1'b1;
+
+                    if (rTOD_T == 4'd9)
+                    begin
+                        rTOD_S <= bcd60(rTOD_S);
+
+                        if (rTOD_S == 7'h59)
+                        begin
+                            rTOD_M <= bcd60(rTOD_M);
+
+                            if (rTOD_M == 7'h59)
+                                rTOD_H <= ora_dopo(rTOD_H);
+                        end
+                    end
+                end
+                else
+                    rTOD_CNT <= rTOD_CNT + 1'b1;
+            end
+
+            // la sveglia scatta quando l'ora diventa uguale
+            rTOD_EQ <= wTOD_EQ;
+
+            if (wTOD_EQ && !rTOD_EQ)
+                rTOD_FLAG <= 1'b1;
+
+            if (wRD && iADDR == 4'hB && !rTOD_LATCHED)
+            begin
+                {rLT_H, rLT_M, rLT_S, rLT_T} <= wTOD_NOW;
+                rTOD_LATCHED <= 1'b1;
+            end
+
+            if (wRD && iADDR == 4'h8)
+                rTOD_LATCHED <= 1'b0;
+
+            rA_PULSE <= wA_UNDER;
+            rB_PULSE <= wB_UNDER;
+
+            if (wA_UNDER)
+                rA_FF <= ~rA_FF;
+
+            if (wB_UNDER)
+                rB_FF <= ~rB_FF;
+
+            if (wA_STEP)
             begin
                 if (wA_UNDER)
                 begin
@@ -854,6 +992,35 @@ module CIA_TIMERS
                         if (!rB_START)
                             rTB <= {iDATA, rTB_LATCH[7:0]};
                     end
+                    4'h8:
+                        if (rTOD_ALSEL)
+                            rAL_T <= iDATA[3:0];
+                        else
+                        begin
+                            rTOD_T    <= iDATA[3:0];
+                            rTOD_STOP <= 1'b0;
+                        end
+                    4'h9:
+                        if (rTOD_ALSEL)
+                            rAL_S <= iDATA[6:0];
+                        else
+                            rTOD_S <= iDATA[6:0];
+                    4'hA:
+                        if (rTOD_ALSEL)
+                            rAL_M <= iDATA[6:0];
+                        else
+                            rTOD_M <= iDATA[6:0];
+                    4'hB:
+                        if (rTOD_ALSEL)
+                            rAL_H <= {iDATA[7], iDATA[4:0]};
+                        else
+                        begin
+                            // sul 6526 scrivendo le 12 si inverte AM/PM
+                            rTOD_H    <= {iDATA[7] ^ (iDATA[4:0] == 5'h12),
+                                          iDATA[4:0]};
+                            rTOD_STOP <= 1'b1;
+                            rTOD_CNT  <= 3'd0;
+                        end
                     4'hC:
                     begin
                         rSDR <= iDATA;
@@ -870,6 +1037,9 @@ module CIA_TIMERS
                         if (iDATA[1])
                             rB_MASK <= iDATA[7];
 
+                        if (iDATA[2])
+                            rTOD_MASK <= iDATA[7];
+
                         if (iDATA[3])
                             rSP_MASK <= iDATA[7];
                     end
@@ -878,6 +1048,13 @@ module CIA_TIMERS
                         rA_START <= iDATA[0];
                         rA_ONE   <= iDATA[3];
                         rSP_OUT  <= iDATA[6];
+                        rA_PBON  <= iDATA[1];
+                        rA_TOG   <= iDATA[2];
+                        rA_CNT   <= iDATA[5];
+                        rTOD_50  <= iDATA[7];
+
+                        if (iDATA[0] && !rA_START)
+                            rA_FF <= 1'b1;
 
                         // tornando in ingresso l'invio si interrompe
                         if (!iDATA[6])
@@ -894,6 +1071,12 @@ module CIA_TIMERS
                         rB_START <= iDATA[0];
                         rB_ONE   <= iDATA[3];
                         rB_IN    <= iDATA[6:5];
+                        rB_PBON  <= iDATA[1];
+                        rB_TOG   <= iDATA[2];
+                        rTOD_ALSEL <= iDATA[7];
+
+                        if (iDATA[0] && !rB_START)
+                            rB_FF <= 1'b1;
 
                         if (iDATA[4])
                             rTB <= rTB_LATCH;
