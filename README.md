@@ -26,7 +26,7 @@ The goal is a Commodore 64 that can be used on an HDMI TV, with a USB keyboard, 
 | VIC-II: multicolor text and extended background color | tested in simulation |
 | Joystick emulated with the keyboard | works on the board |
 | VIC-II: sprites and collisions | works on the board |
-| VIC-II: smooth scrolling | works on the board |
+| VIC-II: smooth scrolling, also changed in the middle of the screen (split under a status bar) | works on the board |
 | VIC-II: bitmap modes, 38 columns and 24 rows | tested in simulation |
 | VIC-II: CPU cycle stealing (badlines) | to do |
 | Rest of the CIA chips | to do |
@@ -58,9 +58,8 @@ python3 tools/make_bitstream.py fpga/projects/MKRVIDOR4000_c64/project/output_fi
 
 ## Uploading to the board
 
-1. Download the `sdram-selftest-sketch` artifact (it contains the sketch, `app.h` and `signature.h`) and extract it into a folder named `sdram_selftest`.
-2. Copy these files from Arduino's VidorPeripherals library into the same folder, fixing only the `#include` paths: `VidorJTAG.cpp`, `VidorJTAG.h`, `VidorMailbox.cpp`, `VidorMailbox.h`, `jtag_host.cpp`, `jtag_host.h`, `libxsvf.h`, `tap.c`.
-3. Open the sketch in Arduino IDE, select the MKR Vidor 4000 board and upload it.
+1. Download the `sdram-selftest-sketch` artifact and extract it into a folder named `sdram_selftest`. It contains everything the sketch needs: the source, `app.h`, `signature.h` and the Vidor library files.
+2. Open the sketch in Arduino IDE, select the MKR Vidor 4000 board and upload it.
 
 ## ROMs on the microSD card
 
@@ -126,7 +125,7 @@ Current limitations:
 
 - the program must be a single file: programs that load further parts from disk or tape do not work;
 - no fast loaders or copy protections (that would require emulating the 1541 drive);
-- the VIC-II does not steal cycles from the CPU yet, so games that change graphics in the middle of the screen may shake now and then.
+- the VIC-II does not steal cycles from the CPU yet, so effects that depend on exact CPU timing may show glitches.
 
 ## What you see
 
@@ -142,7 +141,7 @@ The **SDRAM Controller Simulation** workflow tests the SDRAM controller, the sel
 
 | Folder | Content |
 |---|---|
-| `arduino/` | sketch for the SAM D21 |
+| `arduino/` | sketch for the SAM D21, with the Vidor library files it needs |
 | `fpga/projects/MKRVIDOR4000_c64/` | Quartus project, sources (`rtl/`) and testbenches (`sim/`) |
 | `fpga/ip/` | PLLs and T65 core |
 | `fpga/constraints/` | pins and timing constraints |
@@ -161,7 +160,7 @@ Much of the code in this project was written with the assistance of an artificia
 The project is distributed under the **GPL v3** license (see `LICENSE`). Third-party files keep their own terms:
 
 - **T65**, 6502 core in `fpga/ip/T65/`, in the version used by MiSTer's C64 core: BSD-style license, reproduced below.
-- **Vidor files for the sketch**, taken from VidorPeripherals (copied by hand, not included in the repository): `VidorJTAG`, `VidorMailbox` and `jtag_host` are by Arduino, LGPL 2.1 or later; `libxsvf.h` and `tap.c` come from libxsvf (Clifford Wolf and RIEGL), ISC-style license.
+- **Vidor files for the sketch**, in `arduino/sdram_selftest/`, taken from VidorPeripherals: `VidorJTAG`, `VidorMailbox` and `jtag_host` are by Arduino, LGPL 2.1 or later (see `LICENSE-LGPL-2.1.txt` in the same folder; in `VidorJTAG.cpp` and `VidorJTAG.h` only the `#include` path was changed); `libxsvf.h` and `tap.c` come from libxsvf (Clifford Wolf and RIEGL), ISC-style license.
 - **USB Host Library SAMD** (installed from Arduino IDE, not included in the repository): derived from the USB Host Shield library by Circuits At Home, GPL v2.
 - **Pin assignment** (`vidor_s_pins.qsf`): derived from Arduino's VidorBitstream, GPL v3.
 - **6510 I/O port** (`CPU_6510.vhd`): written for this project using Peter Wendrich's `cpu_6510.vhd` (FPGA64), included in MiSTer's C64 core, as a reference.
