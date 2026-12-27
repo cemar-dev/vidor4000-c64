@@ -16,7 +16,7 @@ The goal is a Commodore 64 that can be used on an HDMI TV, with a USB keyboard, 
 | 64 KB RAM in SDRAM and RAM/ROM/I-O banking | works on the board |
 | Loading the BASIC, KERNAL and character ROMs from microSD | works on the board |
 | BASIC V2 startup (`READY.`) | works on the board |
-| CIA 6526: ports and timer A | works on the board |
+| CIA 6526: ports, timers A and B, interrupts (IRQ and NMI), time-of-day clock, serial output | works on the board |
 | Keyboard from the serial monitor | works on the board |
 | USB keyboard (including wireless with receiver) | works on the board |
 | Program menu for `.prg`, `.d64` and `.t64` files on microSD | works on the board |
@@ -27,9 +27,11 @@ The goal is a Commodore 64 that can be used on an HDMI TV, with a USB keyboard, 
 | Joystick emulated with the keyboard | works on the board |
 | VIC-II: sprites and collisions | works on the board |
 | VIC-II: smooth scrolling, also changed in the middle of the screen (split under a status bar) | works on the board |
-| VIC-II: bitmap modes, 38 columns and 24 rows | tested in simulation |
+| VIC-II: bitmap modes | works on the board |
+| VIC-II: 38 columns and 24 rows | tested in simulation |
 | VIC-II: CPU cycle stealing (badlines) | to do |
-| Rest of the CIA chips | to do |
+| CIA 6526: time-of-day alarm, timer outputs on port B | tested in simulation |
+| CIA 6526: serial input, CNT and FLAG pins (needed for disk and tape) | to do |
 | SID (sound) | to do |
 | PS4 controller | to do |
 | Disk drive (`LOAD` from BASIC, multi-file games) | to do |
@@ -125,7 +127,7 @@ Current limitations:
 
 - the program must be a single file: programs that load further parts from disk or tape do not work;
 - no fast loaders or copy protections (that would require emulating the 1541 drive);
-- the VIC-II does not steal cycles from the CPU yet, so effects that depend on exact CPU timing may show glitches.
+- the VIC-II does not steal cycles from the CPU yet, so effects that depend on exact CPU timing, including random numbers read from a running timer, may show glitches.
 
 ## What you see
 
