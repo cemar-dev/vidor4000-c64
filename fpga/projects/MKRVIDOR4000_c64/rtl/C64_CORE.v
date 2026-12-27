@@ -11,9 +11,10 @@
  *   VIC   registri, raster ($D011/$D012), interrupt raster ($D019/$D01A)
  *         (lo schermo lo disegnano VIC_FETCH e VIC_TEXT)
  *   RAM colore
- *   CIA1  porte con matrice della tastiera, timer A con interrupt
- *   CIA2  porte
- * RESTORE genera l'NMI. Mancano: SID, timer B, bus seriale.
+ *   CIA1  porte con matrice della tastiera, timer A e B, seriale in
+ *         uscita, interrupt (IRQ)
+ *   CIA2  porte, timer A e B, seriale in uscita, interrupt (NMI)
+ * Anche RESTORE genera l'NMI. Mancano: SID, orologio TOD, bus seriale.
  */
 module C64_CORE
 #(
@@ -309,6 +310,7 @@ module C64_CORE
     end
 
     wire wIRQ;
+    wire wIRQ1, wIRQ2;              // richieste dei due CIA
 
     CPU_6510 cpu_inst
     (
@@ -316,7 +318,7 @@ module C64_CORE
         .iENABLE (rENABLE),
         .iRESET  (iRESET | wCPU_RESET),
         .iIRQ_n  (~wIRQ),
-        .iNMI_n  (~iRESTORE),
+        .iNMI_n  (~(iRESTORE || wIRQ2)),
         .iDATA   (wDIN),
         .oDATA   (wDOUT),
         .oADDR   (wADDR),
@@ -562,15 +564,40 @@ module C64_CORE
                     (rSSFLAG && rSSMASK);
 
     // ------------------------------------------------------------
-    // CIA1 (porte e timer A) e CIA2 (porte)
+    // CIA1 e CIA2: qui le porte, timer e interrupt in CIA_TIMERS
     // ------------------------------------------------------------
     reg [7:0]  rPRA1, rDDRA1, rPRB1, rDDRB1;
-    reg [15:0] rTA, rTA_LATCH;
-    reg        rSTART, rONESHOT, rTAFLAG, rTAMASK;
     reg [7:0]  rPRA2, rDDRA2, rPRB2, rDDRB2;
 
+    wire [7:0] wT1_Q, wT2_Q;
+
+    CIA_TIMERS cia1_timers
+    (
+        .iCLK    (iCLK),
+        .iRESET  (iRESET),
+        .iENABLE (rENABLE),
+        .iSEL    (wSEL_CIA1),
+        .iWE     (wWE),
+        .iADDR   (wADDR[3:0]),
+        .iDATA   (wDOUT),
+        .oDATA   (wT1_Q),
+        .oIRQ    (wIRQ1)
+    );
+
+    CIA_TIMERS cia2_timers
+    (
+        .iCLK    (iCLK),
+        .iRESET  (iRESET),
+        .iENABLE (rENABLE),
+        .iSEL    (wSEL_CIA2),
+        .iWE     (wWE),
+        .iADDR   (wADDR[3:0]),
+        .iDATA   (wDOUT),
+        .oDATA   (wT2_Q),
+        .oIRQ    (wIRQ2)
+    );
+
     wire wCIA_WR = rENABLE && wWE && wSEL_CIA1;
-    wire wCIA_RD = rENABLE && !wWE && wSEL_CIA1;
 
     always @(posedge iCLK)
     begin
@@ -578,33 +605,9 @@ module C64_CORE
         begin
             {rPRA1, rDDRA1, rPRB1, rDDRB1} <= 32'd0;
             {rPRA2, rDDRA2, rPRB2, rDDRB2} <= 32'd0;
-            rTA       <= 16'hFFFF;
-            rTA_LATCH <= 16'hFFFF;
-            rSTART    <= 1'b0;
-            rONESHOT  <= 1'b0;
-            rTAFLAG   <= 1'b0;
-            rTAMASK   <= 1'b0;
         end
         else if (rENABLE)
         begin
-            // la lettura di ICR azzera la richiesta
-            if (wCIA_RD && wADDR[3:0] == 4'hD)
-                rTAFLAG <= 1'b0;
-
-            if (rSTART)
-            begin
-                if (rTA == 16'd0)
-                begin
-                    rTA     <= rTA_LATCH;
-                    rTAFLAG <= 1'b1;
-
-                    if (rONESHOT)
-                        rSTART <= 1'b0;
-                end
-                else
-                    rTA <= rTA - 1'b1;
-            end
-
             if (wCIA_WR)
             begin
                 case (wADDR[3:0])
@@ -612,25 +615,6 @@ module C64_CORE
                     4'h1: rPRB1  <= wDOUT;
                     4'h2: rDDRA1 <= wDOUT;
                     4'h3: rDDRB1 <= wDOUT;
-                    4'h4: rTA_LATCH[7:0] <= wDOUT;
-                    4'h5:
-                    begin
-                        rTA_LATCH[15:8] <= wDOUT;
-
-                        if (!rSTART)
-                            rTA <= {wDOUT, rTA_LATCH[7:0]};
-                    end
-                    4'hD:
-                        if (wDOUT[0])
-                            rTAMASK <= wDOUT[7];
-                    4'hE:
-                    begin
-                        rSTART   <= wDOUT[0];
-                        rONESHOT <= wDOUT[3];
-
-                        if (wDOUT[4])
-                            rTA <= rTA_LATCH;
-                    end
                     default: ;
                 endcase
             end
@@ -651,7 +635,7 @@ module C64_CORE
     // bit 0-1 della porta A, invertiti; come ingressi valgono 1
     assign oBANK = ~(rPRA2[1:0] | ~rDDRA2[1:0]);
 
-    assign wIRQ = (rTAFLAG && rTAMASK) || wVIC_IRQ;
+    assign wIRQ = wIRQ1 || wVIC_IRQ;
 
     reg [7:0] wVIC_Q, wCIA1_Q, wCIA2_Q;
 
@@ -697,11 +681,7 @@ module C64_CORE
             4'h1:    wCIA1_Q = wPB_IN;
             4'h2:    wCIA1_Q = rDDRA1;
             4'h3:    wCIA1_Q = rDDRB1;
-            4'h4:    wCIA1_Q = rTA[7:0];
-            4'h5:    wCIA1_Q = rTA[15:8];
-            4'hD:    wCIA1_Q = {rTAFLAG && rTAMASK, 6'd0, rTAFLAG};
-            4'hE:    wCIA1_Q = {4'd0, rONESHOT, 2'd0, rSTART};
-            default: wCIA1_Q = 8'h00;
+            default: wCIA1_Q = wT1_Q;
         endcase
 
         case (wADDR[3:0])
@@ -709,7 +689,7 @@ module C64_CORE
             4'h1:    wCIA2_Q = rPRB2 | ~rDDRB2;
             4'h2:    wCIA2_Q = rDDRA2;
             4'h3:    wCIA2_Q = rDDRB2;
-            default: wCIA2_Q = 8'h00;
+            default: wCIA2_Q = wT2_Q;
         endcase
     end
 
@@ -723,5 +703,205 @@ module C64_CORE
         wSEL_COL  ? {4'hF, rCOL_Q} :
         wSEL_CIA1 ? wCIA1_Q :
         wSEL_CIA2 ? wCIA2_Q : 8'hFF;
+
+endmodule
+
+/*
+ * Parte comune dei due CIA 6526: timer A e B, porta seriale in uscita
+ * e registro degli interrupt (registri 4-7 e C-F).
+ *
+ * Il timer B puo' contare i cicli o le scadenze del timer A.
+ * La seriale serve ad alcuni giochi (Arkanoid) come temporizzatore:
+ * con CRA bit 6 il byte scritto in SDR esce in 16 scadenze del timer A
+ * e poi si alza il bit 3 di ICR.
+ */
+module CIA_TIMERS
+(
+    input            iCLK,
+    input            iRESET,
+    input            iENABLE,      // un impulso per ciclo della CPU
+    input            iSEL,         // la CPU sta indirizzando questo CIA
+    input            iWE,
+    input      [3:0] iADDR,
+    input      [7:0] iDATA,
+    output reg [7:0] oDATA,
+    output           oIRQ
+);
+    reg [15:0] rTA, rTA_LATCH, rTB, rTB_LATCH;
+    reg        rA_START, rA_ONE, rB_START, rB_ONE;
+    reg [1:0]  rB_IN;              // cosa conta il timer B
+    reg [7:0]  rSDR;
+    reg [3:0]  rSP_CNT;
+    reg        rSP_OUT, rSP_PEND, rSP_BUSY;
+    reg        rA_FLAG, rB_FLAG, rSP_FLAG;
+    reg        rA_MASK, rB_MASK, rSP_MASK;
+
+    wire wWR = iENABLE && iSEL && iWE;
+    wire wRD = iENABLE && iSEL && !iWE;
+
+    wire wA_UNDER = rA_START && rTA == 16'd0;
+    // 00 = cicli, 10 o 11 = scadenze del timer A, 01 = piedino CNT
+    wire wB_STEP  = rB_START &&
+                    (rB_IN == 2'd0 || (rB_IN[1] && wA_UNDER));
+    wire wB_UNDER = wB_STEP && rTB == 16'd0;
+
+    assign oIRQ = (rA_FLAG && rA_MASK) || (rB_FLAG && rB_MASK) ||
+                  (rSP_FLAG && rSP_MASK);
+
+    always @(*)
+    begin
+        case (iADDR)
+            4'h4:    oDATA = rTA[7:0];
+            4'h5:    oDATA = rTA[15:8];
+            4'h6:    oDATA = rTB[7:0];
+            4'h7:    oDATA = rTB[15:8];
+            4'hC:    oDATA = rSDR;
+            4'hD:    oDATA = {oIRQ, 3'd0, rSP_FLAG, 1'b0, rB_FLAG,
+                              rA_FLAG};
+            4'hE:    oDATA = {1'b0, rSP_OUT, 2'd0, rA_ONE, 2'd0, rA_START};
+            4'hF:    oDATA = {1'b0, rB_IN, 1'b0, rB_ONE, 2'd0, rB_START};
+            default: oDATA = 8'h00;
+        endcase
+    end
+
+    always @(posedge iCLK)
+    begin
+        if (iRESET)
+        begin
+            rTA       <= 16'hFFFF;
+            rTA_LATCH <= 16'hFFFF;
+            rTB       <= 16'hFFFF;
+            rTB_LATCH <= 16'hFFFF;
+            {rA_START, rA_ONE, rB_START, rB_ONE} <= 4'd0;
+            rB_IN     <= 2'd0;
+            rSDR      <= 8'd0;
+            rSP_CNT   <= 4'd0;
+            {rSP_OUT, rSP_PEND, rSP_BUSY} <= 3'd0;
+            {rA_FLAG, rB_FLAG, rSP_FLAG} <= 3'd0;
+            {rA_MASK, rB_MASK, rSP_MASK} <= 3'd0;
+        end
+        else if (iENABLE)
+        begin
+            // la lettura di ICR azzera le richieste; una scadenza
+            // nello stesso ciclo vince e resta segnata
+            if (wRD && iADDR == 4'hD)
+                {rA_FLAG, rB_FLAG, rSP_FLAG} <= 3'd0;
+
+            if (rA_START)
+            begin
+                if (wA_UNDER)
+                begin
+                    rTA     <= rTA_LATCH;
+                    rA_FLAG <= 1'b1;
+
+                    if (rA_ONE)
+                        rA_START <= 1'b0;
+                end
+                else
+                    rTA <= rTA - 1'b1;
+            end
+
+            if (wB_STEP)
+            begin
+                if (wB_UNDER)
+                begin
+                    rTB     <= rTB_LATCH;
+                    rB_FLAG <= 1'b1;
+
+                    if (rB_ONE)
+                        rB_START <= 1'b0;
+                end
+                else
+                    rTB <= rTB - 1'b1;
+            end
+
+            if (wA_UNDER && rSP_BUSY)
+            begin
+                rSP_CNT <= rSP_CNT + 1'b1;
+
+                if (rSP_CNT == 4'd15)
+                begin
+                    rSP_FLAG <= 1'b1;
+                    // un byte in attesa parte subito dopo
+                    rSP_BUSY <= rSP_PEND;
+                    rSP_PEND <= 1'b0;
+                end
+            end
+            else if (wA_UNDER && rSP_PEND)
+            begin
+                rSP_BUSY <= 1'b1;
+                rSP_PEND <= 1'b0;
+                rSP_CNT  <= 4'd1;
+            end
+
+            if (wWR)
+            begin
+                case (iADDR)
+                    4'h4: rTA_LATCH[7:0] <= iDATA;
+                    4'h5:
+                    begin
+                        rTA_LATCH[15:8] <= iDATA;
+
+                        // a timer fermo si carica, ma non parte
+                        if (!rA_START)
+                            rTA <= {iDATA, rTA_LATCH[7:0]};
+                    end
+                    4'h6: rTB_LATCH[7:0] <= iDATA;
+                    4'h7:
+                    begin
+                        rTB_LATCH[15:8] <= iDATA;
+
+                        if (!rB_START)
+                            rTB <= {iDATA, rTB_LATCH[7:0]};
+                    end
+                    4'hC:
+                    begin
+                        rSDR <= iDATA;
+
+                        if (rSP_OUT)
+                            rSP_PEND <= 1'b1;
+                    end
+                    4'hD:
+                    begin
+                        // il bit 7 dice se abilitare o disabilitare
+                        if (iDATA[0])
+                            rA_MASK <= iDATA[7];
+
+                        if (iDATA[1])
+                            rB_MASK <= iDATA[7];
+
+                        if (iDATA[3])
+                            rSP_MASK <= iDATA[7];
+                    end
+                    4'hE:
+                    begin
+                        rA_START <= iDATA[0];
+                        rA_ONE   <= iDATA[3];
+                        rSP_OUT  <= iDATA[6];
+
+                        // tornando in ingresso l'invio si interrompe
+                        if (!iDATA[6])
+                        begin
+                            rSP_PEND <= 1'b0;
+                            rSP_BUSY <= 1'b0;
+                        end
+
+                        if (iDATA[4])
+                            rTA <= rTA_LATCH;
+                    end
+                    4'hF:
+                    begin
+                        rB_START <= iDATA[0];
+                        rB_ONE   <= iDATA[3];
+                        rB_IN    <= iDATA[6:5];
+
+                        if (iDATA[4])
+                            rTB <= rTB_LATCH;
+                    end
+                    default: ;
+                endcase
+            end
+        end
+    end
 
 endmodule
