@@ -1,4 +1,9 @@
 /*
+  Modified in December 2026 for vidor4000-c64: only the #include path
+  was changed, to build the file from the sketch folder.
+*/
+
+/*
   This file is part of the VidorBoot/VidorPeripherals/VidorGraphics library.
   Copyright (c) 2018 Arduino SA. All rights reserved.
 
