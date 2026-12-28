@@ -4,7 +4,7 @@ Hardware emulator of the Commodore 64 for the **Arduino MKR Vidor 4000**, implem
 
 The goal is a Commodore 64 that can be used on an HDMI TV, with a USB keyboard, a PlayStation 4 controller and programs loaded from a microSD card.
 
-> **Work in progress:** BASIC works with a USB keyboard, programs load from microSD and some games run with sound over HDMI, using the keyboard as a joystick. The SID filter, the controller and the disk drive are still missing, so many programs do not work or do not sound right yet.
+> **Work in progress:** BASIC works with a USB keyboard, programs load from microSD and some games run with sound over HDMI, using the keyboard as a joystick. The controller and the disk drive are still missing, so many programs do not work yet.
 
 ## Project status
 
@@ -35,7 +35,7 @@ The goal is a Commodore 64 that can be used on an HDMI TV, with a USB keyboard, 
 | HDMI audio, 48 kHz | works on the board |
 | SID: three voices, four waveforms, ADSR envelopes, volume | works on the board |
 | SID: sync, ring modulation, combined waveforms (approximated), oscillator and envelope readback | implemented, not checked on the board |
-| SID: filter | to do |
+| SID: low-pass, band-pass and high-pass filter with resonance (approximation of the analog one) | works on the board |
 | PS4 controller | to do |
 | Disk drive (`LOAD` from BASIC, multi-file games) | to do |
 
@@ -110,6 +110,8 @@ In this mode the serial monitor is not available. To upload the sketch again, re
 
 While the joystick is on, the arrow keys do not move the cursor and AltGr does not type symbols. The arrows still work normally in the program menu.
 
+Some games ask which input device to use (Arkanoid, for example): choose the joystick (press J in Arkanoid) and start with fire. Paddles and mouse are not emulated.
+
 ### Serial monitor (`0`)
 
 Open the serial monitor at 115200 baud with line ending **New Line**: each line you send is typed on the C64 keyboard, followed by RETURN. Uppercase and lowercase letters press the same key.
@@ -130,7 +132,11 @@ Current limitations:
 
 - the program must be a single file: programs that load further parts from disk or tape do not work;
 - no fast loaders or copy protections (that would require emulating the 1541 drive);
-- the SID has no filter yet, so music and effects that use it sound harsher than on a real C64.
+- the SID filter is a digital approximation of the analog one, so some music and effects sound slightly different from a real C64.
+
+## Games tried on the board
+
+Single-file versions of Aztec Challenge, Arkanoid, Boulder Dash and Impossible Mission run with sound. Versions that load further parts from disk do not.
 
 ## What you see
 
