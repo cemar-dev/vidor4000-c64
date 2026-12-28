@@ -206,8 +206,24 @@ C64_CORE #(.CPU_DIV(FAST ? 8 : 24), .LINE_CLKS(FAST ? 0 : 1536),
         end
     endtask
 
-    initial begin : prova_sid
+    // ampiezza dell'uscita, dopo che il filtro si e' assestato
+    task sid_pp(output integer pp);
         integer i, lo, hi;
+        begin
+            repeat (20000) @(negedge clk);
+            lo = 100000; hi = -100000;
+            for (i = 0; i < 4000; i = i + 1) begin
+                @(negedge clk);
+                if (s_audio < lo) lo = s_audio;
+                if (s_audio > hi) hi = s_audio;
+            end
+            pp = hi - lo;
+            $display("SID: ampiezza %0d", pp);
+        end
+    endtask
+
+    initial begin : prova_sid
+        integer i, lo, hi, pp, ampio;
         reg [7:0] v;
         wait (!c_rst);
         sid_write(5'h18, 8'h0F);             // volume
@@ -229,6 +245,30 @@ C64_CORE #(.CPU_DIV(FAST ? 8 : 24), .LINE_CLKS(FAST ? 0 : 1536),
             if (s_audio > hi) hi = s_audio;
         end
         if (hi - lo < 3000) $fatal(1, "ERRORE: suono SID %0d %0d", lo, hi);
+        // filtro: dente di sega di circa 1 kHz sulla voce 3
+        sid_pp(ampio);
+        sid_write(5'h17, 8'h04);             // voce 3 nel filtro
+        sid_pp(pp);
+        if (pp > 200) $fatal(1, "ERRORE: voce filtrata senza uscita %0d", pp);
+        sid_write(5'h18, 8'h1F);             // passa-basso, taglio minimo
+        sid_pp(pp);
+        if (pp > ampio * 2 / 5) $fatal(1, "ERRORE: basso chiuso %0d %0d", pp, ampio);
+        sid_write(5'h16, 8'hFF);             // taglio massimo
+        sid_pp(pp);
+        if (pp < ampio * 7 / 10) $fatal(1, "ERRORE: basso aperto %0d %0d", pp, ampio);
+        sid_write(5'h18, 8'h4F);             // passa-alto, taglio massimo
+        sid_pp(pp);
+        if (pp > ampio * 3 / 5) $fatal(1, "ERRORE: alto chiuso %0d %0d", pp, ampio);
+        sid_write(5'h16, 8'h00);
+        sid_pp(pp);
+        if (pp < ampio * 7 / 10) $fatal(1, "ERRORE: alto aperto %0d %0d", pp, ampio);
+        sid_write(5'h16, 8'h70);             // banda vicino a 1 kHz
+        sid_write(5'h17, 8'hF4);             // risonanza massima
+        sid_write(5'h18, 8'hAF);             // il bit 7 non zittisce il filtro
+        sid_pp(pp);
+        if (pp < ampio * 3 / 10) $fatal(1, "ERRORE: passa-banda %0d %0d", pp, ampio);
+        sid_write(5'h17, 8'h00);
+        sid_write(5'h18, 8'h0F);
         sid_write(5'h12, 8'h20);             // rilascio
         repeat (20000) @(negedge clk);
         sid_read(5'h1C, v);
