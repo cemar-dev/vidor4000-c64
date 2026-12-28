@@ -1191,7 +1191,8 @@ endmodule
 /*
  * SID 6581: tre voci (triangolo, dente di sega, impulso, rumore) con
  * sincronismo, modulazione ad anello e inviluppo ADSR; volume generale.
- * Il filtro non c'e' ancora. Lavora al ritmo di clock del C64.
+ * Filtro passa-basso, passa-banda e passa-alto con risonanza: imitazione
+ * numerica di quello analogico del 6581. Lavora al ritmo di clock del C64.
  *
  * Il volume ($D418) somma anche una piccola tensione fissa, come nel
  * 6581: e' quella che rende udibili i campioni suonati cambiandolo.
@@ -1234,6 +1235,10 @@ module SID
 
     reg [3:0] rVOL;
     reg       rOFF3;                // $D418 bit 7: voce 3 muta
+    reg [2:0] rMODE;                // bit 0 basso, 1 banda, 2 alto
+    reg [10:0] rFC;                 // $D415-$D416: frequenza di taglio
+    reg [3:0] rRES;                 // $D417 bit 4-7: risonanza
+    reg [2:0] rFILT;                // $D417 bit 0-2: voci nel filtro
 
     always @(posedge iCLK)
     begin
@@ -1241,11 +1246,20 @@ module SID
         begin
             rVOL  <= 4'd0;
             rOFF3 <= 1'b0;
+            rMODE <= 3'd0;
+            rFC   <= 11'd0;
+            rRES  <= 4'd0;
+            rFILT <= 3'd0;
         end
-        else if (iWR && iADDR == 5'h18)
+        else if (iWR)
         begin
-            rVOL  <= iDATA[3:0];
-            rOFF3 <= iDATA[7];
+            case (iADDR)
+                5'h15: rFC[2:0]  <= iDATA[2:0];
+                5'h16: rFC[10:3] <= iDATA;
+                5'h17: {rRES, rFILT} <= {iDATA[7:4], iDATA[2:0]};
+                5'h18: {rOFF3, rMODE, rVOL} <= iDATA;
+                default: ;
+            endcase
         end
     end
 
@@ -1253,13 +1267,79 @@ module SID
     assign oDATA = (iADDR == 5'h1B) ? wWAVE2[11:4] :
                    (iADDR == 5'h1C) ? wENV2 : 8'h00;
 
-    // forma d'onda con segno per il suo inviluppo, poi somma e volume
+    // forma d'onda con segno per il suo inviluppo, poi filtro e volume
     reg signed [20:0] rV0 = 0, rV1 = 0, rV2 = 0;
-    reg signed [22:0] rSUM = 0;
-    reg signed [27:0] rOUT = 0;
+    reg signed [25:0] rDIRECT = 0;  // voci fuori dal filtro
+    reg signed [25:0] rIN = 0;      // voci dentro il filtro
+    reg signed [25:0] rHP = 0, rBP = 0, rLP = 0;
+    reg signed [26:0] rSUM = 0;
+    reg signed [31:0] rOUT = 0;
     reg signed [19:0] rLOW;         // passa-basso, 4 bit di frazione
 
-    wire signed [15:0] wNOW  = rOUT >>> 10;
+    // frequenza di taglio: curva del 6581, da 220 Hz a 18 kHz, a tratti
+    // dritti; il coefficiente e' 2*pi*f/985248 in unita' di 1/2^20
+    function [16:0] cutoff(input [3:0] v);
+        case (v)
+            4'd0: cutoff = 17'd1471;
+            4'd1: cutoff = 17'd1538;
+            4'd2: cutoff = 17'd1672;
+            4'd3: cutoff = 17'd2006;
+            4'd4: cutoff = 17'd2809;
+            4'd5: cutoff = 17'd5216;
+            4'd6: cutoff = 17'd10699;
+            4'd7: cutoff = 17'd21399;
+            4'd8: cutoff = 17'd30760;
+            4'd9: cutoff = 17'd40122;
+            4'd10: cutoff = 17'd44134;
+            4'd11: cutoff = 17'd48147;
+            4'd12: cutoff = 17'd63527;
+            4'd13: cutoff = 17'd80245;
+            4'd14: cutoff = 17'd100306;
+            default: cutoff = 17'd110336;
+        endcase
+    endfunction
+
+    wire [16:0] wFA = cutoff(rFC[10:7]);
+    wire [16:0] wFB = (rFC[10:7] == 4'd15) ? 17'd120367 : cutoff(rFC[10:7] + 4'd1);
+    wire [23:0] wFSTEP = (wFB - wFA) * rFC[6:0];
+    reg  [16:0] rW = 0;
+
+    // smorzamento 1/Q in unita' di 1/1024, con Q da 0,7 a 1,7
+    function [10:0] damping(input [3:0] v);
+        case (v)
+            4'd0: damping = 11'd1448;
+            4'd1: damping = 11'd1324;
+            4'd2: damping = 11'd1219;
+            4'd3: damping = 11'd1129;
+            4'd4: damping = 11'd1052;
+            4'd5: damping = 11'd984;
+            4'd6: damping = 11'd925;
+            4'd7: damping = 11'd872;
+            4'd8: damping = 11'd826;
+            4'd9: damping = 11'd783;
+            4'd10: damping = 11'd745;
+            4'd11: damping = 11'd711;
+            4'd12: damping = 11'd679;
+            4'd13: damping = 11'd651;
+            4'd14: damping = 11'd624;
+            default: damping = 11'd600;
+        endcase
+    endfunction
+
+    reg  [10:0] rQ = 0;
+
+    wire signed [37:0] wQBP = rBP * $signed({1'b0, rQ});
+    wire signed [43:0] wWHP = rHP * $signed({1'b0, rW});
+    wire signed [43:0] wWBP = rBP * $signed({1'b0, rW});
+
+    wire signed [25:0] wS0 = {{5{rV0[20]}}, rV0};
+    wire signed [25:0] wS1 = {{5{rV1[20]}}, rV1};
+    wire signed [25:0] wS2 = {{5{rV2[20]}}, rV2};
+
+    // il volume puo' portare fuori scala con la risonanza: si satura
+    wire signed [21:0] wBIG = rOUT >>> 10;
+    wire signed [15:0] wNOW = (wBIG >  22'sd32767) ? 16'sh7FFF :
+                              (wBIG < -22'sd32768) ? 16'sh8000 : wBIG[15:0];
     wire signed [20:0] wDIFF = $signed({wNOW[15], wNOW, 4'd0}) - rLOW;
 
     always @(posedge iCLK)
@@ -1267,8 +1347,38 @@ module SID
         rV0  <= $signed({~wWAVE0[11], wWAVE0[10:0]}) * $signed({1'b0, wENV0});
         rV1  <= $signed({~wWAVE1[11], wWAVE1[10:0]}) * $signed({1'b0, wENV1});
         rV2  <= $signed({~wWAVE2[11], wWAVE2[10:0]}) * $signed({1'b0, wENV2});
-        rSUM <= rV0 + rV1 + (rOFF3 ? 21'sd0 : rV2) + 23'sd262144;
-        rOUT <= iRESET ? 28'sd0 : rSUM * $signed({1'b0, rVOL});
+
+        // $D418 bit 7 zittisce la voce 3 solo se non passa dal filtro
+        rIN     <= iRESET ? 26'sd0 :
+                   (rFILT[0] ? wS0 : 26'sd0) + (rFILT[1] ? wS1 : 26'sd0) +
+                   (rFILT[2] ? wS2 : 26'sd0);
+        rDIRECT <= iRESET ? 26'sd0 :
+                   (rFILT[0] ? 26'sd0 : wS0) + (rFILT[1] ? 26'sd0 : wS1) +
+                   ((rFILT[2] || rOFF3) ? 26'sd0 : wS2) + 26'sd262144;
+
+        rW <= wFA + wFSTEP[23:7];
+        rQ <= damping(rRES);
+
+        // filtro a variabili di stato, un passo per ciclo del C64
+        if (iRESET)
+        begin
+            rHP <= 26'sd0;
+            rBP <= 26'sd0;
+            rLP <= 26'sd0;
+        end
+        else
+        begin
+            rHP <= rIN - rLP - $signed(wQBP[35:10]);
+            if (iENABLE)
+            begin
+                rBP <= rBP + $signed(wWHP[43:20]);
+                rLP <= rLP + $signed(wWBP[43:20]);
+            end
+        end
+
+        rSUM <= iRESET ? 27'sd0 : rDIRECT + (rMODE[0] ? rLP : 26'sd0) +
+                (rMODE[1] ? rBP : 26'sd0) + (rMODE[2] ? rHP : 26'sd0);
+        rOUT <= iRESET ? 32'sd0 : rSUM * $signed({1'b0, rVOL});
 
         if (iRESET)
         begin
