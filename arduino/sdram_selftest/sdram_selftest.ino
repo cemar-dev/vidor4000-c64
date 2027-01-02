@@ -5,7 +5,7 @@
 //                   alla Vidor con un cavo a Y alimentato. Layout italiano.
 //                   Esc = RUN/STOP, F9 = RUN/STOP+RESTORE, F12 = reset,
 //                   Ctrl sinistro = CTRL, Alt sinistro = tasto Commodore.
-//                   F10 = menu dei programmi (.PRG, .P00, .D64 e .T64 in /c64).
+//                   F10 = menu dei programmi (.PRG, .P00, .D64 e .T64 in /roms/c64).
 //                   F11 = joystick in porta 2 (Maiusc+F11 = porta 1),
 //                   di nuovo F11 per tornare alle frecce. Con il joystick:
 //                   frecce = direzioni, Ctrl destro o AltGr = fuoco.
@@ -201,7 +201,7 @@ char disco[13];                // nome del .D64 o .T64 aperto
 volatile int comandoMenu = M_NIENTE;
 
 String percorso(const char *nome) {
-  return String("/c64/") + nome;
+  return String("/roms/c64/") + nome;
 }
 
 bool finisceCon(const char *nome, const char *fine) {
@@ -218,7 +218,7 @@ void elencaFile() {
   quanti = 0;
   scelto = 0;
   nelDisco = false;
-  File cartella = SD.open("/c64");
+  File cartella = SD.open("/roms/c64");
   if (!cartella) return;
   while (quanti < MAX_VOCI) {
     File f = cartella.openNextFile();
@@ -353,7 +353,7 @@ void rigaVideo(int riga, const char *testo, bool inversa) {
 
 void disegnaMenu() {
   int primaVoce = (scelto / RIGHE) * RIGHE;
-  rigaVideo(0, nelDisco ? disco : "PROGRAMMI IN /C64", true);
+  rigaVideo(0, nelDisco ? disco : "PROGRAMMI IN /ROMS/C64", true);
   rigaVideo(1, "", false);
   for (int i = 0; i < RIGHE; i++) {
     int v = primaVoce + i;
