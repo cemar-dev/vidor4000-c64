@@ -68,7 +68,7 @@ python3 tools/make_bitstream.py fpga/projects/MKRVIDOR4000_c64/project/output_fi
 
 ## ROMs on the microSD card
 
-Create a folder named `c64` on the card and copy these files into it:
+Create the folder `/roms/c64` on the card and copy these files into it:
 
 | File | Content | Size |
 |---|---|---|
@@ -120,7 +120,7 @@ Special keys are written in curly braces: `{stop}` `{restore}` `{reset}` `{clr}`
 
 ## Loading programs
 
-Copy `.prg`, `.p00`, `.d64` and `.t64` files into the `/c64` folder of the microSD card, with names of **at most 8 characters** (for example `GAME1.D64`). `.tap` files are not supported.
+Copy `.prg`, `.p00`, `.d64` and `.t64` files into the `/roms/c64` folder of the microSD card, with names of **at most 8 characters** (for example `GAME1.D64`). `.tap` files are not supported.
 
 1. Press **F10** (serial monitor: `{menu}`).
 2. Choose with the arrow keys and press Enter; left and right change page. Choosing a `.d64` or `.t64` opens the list of programs it contains.
