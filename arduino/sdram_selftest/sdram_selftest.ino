@@ -1,5 +1,5 @@
 // Carica il bitstream, legge le ROM del C64 dalla microSD della MKR MEM
-// Shield (cartella /c64) e le invia alla FPGA.
+// Shield (cartella /roms/c64) e le invia alla FPGA.
 // Poi legge i tasti e li passa al C64, in uno di due modi:
 //   TASTIERA_USB 1  tastiera USB (anche wireless con ricevitore) collegata
 //                   alla Vidor con un cavo a Y alimentato. Layout italiano.
@@ -57,9 +57,9 @@ struct Rom {
 
 // l'ordine e' quello che si aspetta la FPGA
 const Rom ROM[] = {
-  { "/c64/basic.rom", 8192 },
-  { "/c64/kernal.rom", 8192 },
-  { "/c64/chargen.rom", 4096 },
+  { "/roms/c64/basic.rom", 8192 },
+  { "/roms/c64/kernal.rom", 8192 },
+  { "/roms/c64/chargen.rom", 4096 },
 };
 
 // La FPGA parte con l'immagine di fabbrica: via JTAG le si dice
